@@ -1,6 +1,7 @@
 """Exercise Recovery's file-only wizard with local, owned package fixtures."""
 
 import io
+import json
 import re
 import subprocess
 import tarfile
@@ -17,7 +18,6 @@ FUNCTIONS = (
     "recoverySanitizeExtractedArchive",
     "extractArchive",
     "recoveryExtractUndefinedConstantsFromLog",
-    "recoveryParsePackageMetaFromExtractDir",
     "recoveryExtractPackageInstructionTars",
     "recoveryClassNameToLibRelativePath",
     "recoveryRepairMissingPluginFilesFromPayload",
@@ -46,6 +46,35 @@ def tar_file(path, name, content):
 
 
 class FilePipRepairTests(unittest.TestCase):
+    def test_file_pip_defaults_and_different_targets_match_woltlab(self):
+        source = (ROOT / "recovery-src/app.php").read_text()
+        program = php_recovery_functions(source) + r'''
+$meta = parsePackageXml($argv[1] . '/package.xml');
+echo json_encode(recoveryDiscoverFileInstructionTarsFromPackageXml($argv[1], $meta), JSON_THROW_ON_ERROR);
+'''
+        cases = [
+            ("", '<instruction type="file"/>', [("files.tar", "wcf")]),
+            ("<packageinformation><isapplication>1</isapplication></packageinformation>",
+             '<instruction type="file"/>', [("files.tar", "shrinkr")]),
+            ("", '<instruction type="file" application="wcf"/>'
+                 '<instruction type="file" application="shrinkr"/>'
+                 '<instruction type="file" application="shrinkr" path="legacy.tar"/>',
+             [("files.tar", "wcf"), ("files.tar", "shrinkr"), ("legacy.tar", "shrinkr")]),
+        ]
+        for info, instructions, expected in cases:
+            with self.subTest(instructions=instructions, info=info), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "package.xml").write_text(
+                    '<package xmlns="http://www.woltlab.com" name="com.example.shrinkr">'
+                    + info + '<instructions type="install">' + instructions + '</instructions></package>',
+                    encoding="utf-8",
+                )
+                result = subprocess.run(
+                    ["php", "-r", program, directory], capture_output=True, text=True, timeout=20,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), [dict(tar=tar, target=target) for tar, target in expected])
+
     def test_file_only_wizard_follows_declared_install_archives(self):
         source = (ROOT / "recovery-src/app.php").read_text()
         with tempfile.TemporaryDirectory() as directory:
@@ -53,7 +82,7 @@ class FilePipRepairTests(unittest.TestCase):
             package = fixture / "package"
             package.mkdir()
             (package / "package.xml").write_text(
-                '<package xmlns="http://www.woltlab.com" name="com.example.shrinkr">'
+                '<package xmlns="http://www.woltlab.com" name="com.example.addon">'
                 '<instructions type="install"><instruction type="file" application="shrinkr">'
                 'app-assets.tar</instruction></instructions>'
                 '<instructions type="update" fromversion="1.0.0"><instruction type="file">'
@@ -63,7 +92,7 @@ class FilePipRepairTests(unittest.TestCase):
                 encoding="utf-8",
             )
             cls = "lib/action/ReportAction.class.php"
-            bootstrap = "lib/bootstrap/com.example.shrinkr.php"
+            bootstrap = "lib/bootstrap/com.example.addon.php"
             tar_file(package / "app-assets.tar", cls, b"declared application file")
             tar_file(package / "wcf-assets.tar", bootstrap, b"declared WCF bootstrap")
             tar_file(package / "files.tar", cls, b"unused default archive")
@@ -102,10 +131,10 @@ expect(in_array('[DRY-RUN] [Dateien] WÜRDE kopieren: shrinkr\action\ReportActio
 $plan['dryRun'] = false;
 $result = recoveryWizardExecutePlan($site, $db, 1, $plan, $log);
 expect($result['copiedFiles'] === ['lib/action/ReportAction.class.php',
-    'lib/bootstrap/com.example.shrinkr.php'], 'Repair copies the declared targets');
+    'lib/bootstrap/com.example.addon.php'], 'Repair copies the declared targets');
 expect(file_get_contents($site . '/shrinkr/lib/action/ReportAction.class.php') === 'declared application file',
     'Application file comes from the declared install archive');
-expect(file_get_contents($site . '/lib/bootstrap/com.example.shrinkr.php') === 'declared WCF bootstrap',
+expect(file_get_contents($site . '/lib/bootstrap/com.example.addon.php') === 'declared WCF bootstrap',
     'Bootstrap comes from the declared WCF archive');
 expect(file_get_contents($site . '/control.txt') === 'keep', 'Unrelated file is untouched');
 }

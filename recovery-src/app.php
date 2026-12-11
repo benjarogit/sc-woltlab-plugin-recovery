@@ -7731,53 +7731,15 @@ function clearCompiledTemplates(): int
 // ============================================================================
 
 /**
- * @return array{package: string, applicationDirectory: string}|null
- */
-function recoveryParsePackageMetaFromExtractDir(string $extractDir): ?array
-{
-    $packageXml = findFileInExtractDir($extractDir, '', 'package.xml');
-    if (!$packageXml) {
-        return null;
-    }
-
-    $xml = @\simplexml_load_file($packageXml);
-    if ($xml === false) {
-        return null;
-    }
-
-    $package = \trim((string) ($xml['name'] ?? ''));
-    $applicationDirectory = '';
-    if (isset($xml->packageinformation->applicationdirectory)) {
-        $applicationDirectory = \trim((string) $xml->packageinformation->applicationdirectory);
-    }
-
-    if ($applicationDirectory === '' && $package !== '') {
-        $parts = \explode('.', $package);
-        $guess = (string) \end($parts);
-        if (recoveryValidateAppDirectoryName($guess)) {
-            $applicationDirectory = $guess;
-        }
-    }
-
-    if ($package === '') {
-        return null;
-    }
-
-    return [
-        'package' => $package,
-        'applicationDirectory' => $applicationDirectory,
-    ];
-}
-
-/**
  * Entpackt files.tar / files_wcf.tar aus einem Plugin-Archiv in Unterordner.
  *
- * @return array{package: string, applicationDirectory: string, appRoot: string|null, wcfRoot: string|null}|null
+ * @return array{package: string, roots: array<string, string>}|null
  */
 function recoveryExtractPackageInstructionTars(string $extractDir, array &$log): ?array
 {
-    $meta = recoveryParsePackageMetaFromExtractDir($extractDir);
-    if ($meta === null) {
+    $packageXml = findFileInExtractDir($extractDir, '', 'package.xml');
+    $meta = $packageXml ? parsePackageXml($packageXml) : null;
+    if ($meta === null || $meta['package'] === '') {
         $log[] = 'package.xml konnte nicht gelesen werden.';
 
         return null;
@@ -7785,9 +7747,7 @@ function recoveryExtractPackageInstructionTars(string $extractDir, array &$log):
 
     $payload = [
         'package' => $meta['package'],
-        'applicationDirectory' => $meta['applicationDirectory'],
-        'appRoot' => null,
-        'wcfRoot' => null,
+        'roots' => [],
     ];
 
     $extractRoot = \realpath($extractDir);
@@ -7795,7 +7755,7 @@ function recoveryExtractPackageInstructionTars(string $extractDir, array &$log):
         return null;
     }
 
-    $instructions = recoveryDiscoverFileInstructionTarsFromPackageXml($extractDir);
+    $instructions = recoveryDiscoverFileInstructionTarsFromPackageXml($extractDir, $meta);
     foreach ($instructions as $instr) {
         $tarName = (string) $instr['tar'];
         $target = (string) $instr['target'];
@@ -7806,21 +7766,16 @@ function recoveryExtractPackageInstructionTars(string $extractDir, array &$log):
 
             continue;
         }
-        $subdir = ($target === 'wcf') ? '_recovery_payload_wcf' : '_recovery_payload_app';
+        $subdir = '_recovery_payload_' . $target;
         $root = recoveryExtractPayloadRootForTar($extractDir, $tarPath, $subdir, $log);
         if ($root === null) {
             continue;
         }
-        if ($target === 'wcf') {
-            $payload['wcfRoot'] = $root;
-            $log[] = $tarName . ' → WCF-Root entpackt.';
-        } else {
-            $payload['appRoot'] = $root;
-            $log[] = $tarName . ' → App-Root entpackt.';
-        }
+        $payload['roots'][$target] = $root;
+        $log[] = $tarName . ' → ' . $target . ' entpackt.';
     }
 
-    if ($payload['appRoot'] === null && $payload['wcfRoot'] === null) {
+    if ($payload['roots'] === []) {
         $log[] = 'Keine nutzbaren file-Instructions aus package.xml.';
 
         return null;
@@ -8357,7 +8312,7 @@ function recoveryGuessApplicationFromPackageIdentifier(string $packageIdentifier
 /**
  * Kopiert fehlende Klassen + Bootstrap aus Paket-Payload ins Installationsverzeichnis.
  *
- * @param array{package: string, applicationDirectory: string, appRoot: string|null, wcfRoot: string|null} $payload
+ * @param array{package: string, roots: array<string, string>} $payload
  * @param list<string> $missingClasses
  * @return list<string> relative Pfade der kopierten Dateien
  */
@@ -8369,7 +8324,7 @@ function recoveryRepairMissingPluginFilesFromPayload(
 ): array {
     $copied = [];
     $wcfRoot = \rtrim($wcfDir, '/\\') . \DIRECTORY_SEPARATOR;
-    $expectedApp = (string) ($payload['applicationDirectory'] ?? '');
+    $roots = $payload['roots'];
 
     foreach ($missingClasses as $class) {
         $map = recoveryClassNameToLibRelativePath($class);
@@ -8377,24 +8332,14 @@ function recoveryRepairMissingPluginFilesFromPayload(
             continue;
         }
 
-        if ($map['application'] === 'wcf') {
-            $srcRoot = $payload['wcfRoot'] ?? null;
-            $destRoot = $wcfRoot;
-        } else {
-            if ($expectedApp !== '' && $map['application'] !== $expectedApp) {
-                $log[] = 'Übersprungen (andere App): ' . $class;
-
-                continue;
-            }
-            $srcRoot = $payload['appRoot'] ?? null;
-            $destRoot = $wcfRoot . $map['application'] . \DIRECTORY_SEPARATOR;
-        }
-
+        $application = $map['application'];
+        $srcRoot = $roots[$application] ?? null;
         if ($srcRoot === null) {
             $log[] = 'Kein Paket-Root für: ' . $class;
 
             continue;
         }
+        $destRoot = $application === 'wcf' ? $wcfRoot : $wcfRoot . $application . \DIRECTORY_SEPARATOR;
 
         $rel = \str_replace('\\', '/', $map['relative']);
         $src = \rtrim($srcRoot, '/\\') . '/' . $rel;
@@ -8422,9 +8367,9 @@ function recoveryRepairMissingPluginFilesFromPayload(
     }
 
     $packageId = (string) ($payload['package'] ?? '');
-    if ($packageId !== '' && !empty($payload['wcfRoot'])) {
+    if ($packageId !== '' && isset($roots['wcf'])) {
         $bootstrapName = $packageId . '.php';
-        $srcBootstrap = \rtrim((string) $payload['wcfRoot'], '/\\') . '/lib/bootstrap/' . $bootstrapName;
+        $srcBootstrap = \rtrim($roots['wcf'], '/\\') . '/lib/bootstrap/' . $bootstrapName;
         $destBootstrap = $wcfRoot . 'lib/bootstrap/' . $bootstrapName;
         if (\is_file($srcBootstrap)) {
             $bootstrapDir = \dirname($destBootstrap);
@@ -8449,57 +8394,28 @@ function recoveryRepairMissingPluginFilesFromPayload(
  *
  * @return list<array{tar: string, target: string}>
  */
-function recoveryDiscoverFileInstructionTarsFromPackageXml(string $extractDir): array
+function recoveryDiscoverFileInstructionTarsFromPackageXml(string $extractDir, array $parsed): array
 {
-    $packageXml = findFileInExtractDir($extractDir, '', 'package.xml');
-    if (!$packageXml) {
-        return [['tar' => 'files.tar', 'target' => 'app'], ['tar' => 'files_wcf.tar', 'target' => 'wcf']];
-    }
-
-    $parsed = parsePackageXml($packageXml);
+    $parts = \explode('.', $parsed['package']);
+    $defaultTarget = $parsed['isApplication'] ? (string) \end($parts) : 'wcf';
+    $files = \array_filter($parsed['instructions'], static fn(array $instruction): bool => $instruction['type'] === 'file');
     $found = [];
-    $hasDefaultAppFile = false;
-
-    if (\is_array($parsed) && !empty($parsed['instructions'])) {
-        foreach ($parsed['instructions'] as $instr) {
-            $type = (string) ($instr['type'] ?? '');
-            if ($type !== 'file') {
-                continue;
-            }
-            $path = \trim((string) ($instr['path'] ?? ''));
-            $app = \trim((string) ($instr['application'] ?? ''));
-            if ($path === '') {
-                if ($app === 'wcf') {
-                    $found['files_wcf.tar'] = 'wcf';
-                } else {
-                    $hasDefaultAppFile = true;
-                }
-                continue;
-            }
-            if (recoveryIsUnsafeArchiveRelativePath($path) || !recoveryValidateArchiveFilename($path)) {
-                continue;
-            }
-            $target = ($app === 'wcf') ? 'wcf' : 'app';
-            $found[$path] = $target;
+    foreach ($files as $instruction) {
+        $tar = $instruction['path'] !== '' ? $instruction['path'] : 'files.tar';
+        $target = $instruction['application'] !== '' ? $instruction['application'] : $defaultTarget;
+        if (recoveryIsUnsafeArchiveRelativePath($tar) || !recoveryValidateArchiveFilename($tar)
+            || !recoveryValidateAppDirectoryName($target)) {
+            continue;
         }
+        $found[$target . ':' . $tar] = ['tar' => $tar, 'target' => $target];
     }
-
-    if ($hasDefaultAppFile || $found === []) {
-        $found['files.tar'] = 'app';
+    if ($files === [] && recoveryValidateAppDirectoryName($defaultTarget)) {
+        $found[$defaultTarget . ':files.tar'] = ['tar' => 'files.tar', 'target' => $defaultTarget];
     }
-    if (!\in_array('wcf', $found, true)) {
-        $wcfTar = findFileInExtractDir($extractDir, '', 'files_wcf.tar', ['files_wcf.tar']);
-        if ($wcfTar) {
-            $found['files_wcf.tar'] = 'wcf';
-        }
+    if (!\in_array('wcf', \array_column($found, 'target'), true) && \is_file($extractDir . '/files_wcf.tar')) {
+        $found['wcf:files_wcf.tar'] = ['tar' => 'files_wcf.tar', 'target' => 'wcf'];
     }
-
-    $out = [];
-    foreach ($found as $tar => $target) {
-        $out[] = ['tar' => $tar, 'target' => $target];
-    }
-
-    return $out;
+    return \array_values($found);
 }
 
 /**
@@ -10592,6 +10508,7 @@ function parsePackageXml($packageXmlPath) {
     $result = [
         'package' => (string)$xml['name'],
         'application' => (string)$xml['application'] ?: '',
+        'isApplication' => (int) $xml->packageinformation->isapplication !== 0,
         'instructions' => []
     ];
 
