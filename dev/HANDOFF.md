@@ -1,5 +1,9 @@
 # Übergabe: Plugin Recovery
 
+## GitHub-Prüfung für Recovery
+
+Der Datei-PIP-Fix aus PR #2 erhält eine GitHub-Prüfung auf PHP 8.1 und 8.6. Sie verwendet die bestehenden Syntax- und Offline-Regressionsprüfungen einschließlich des Assistenten mit synthetischen Testdateien. Ergebnisse für den jeweiligen Commit stehen in den Checks des PRs. Die Wiederherstellung nach einem Updateabbruch bleibt ein eigener Live-Nachweis in WSC Lokal. [Recovery-PR #2](https://github.com/benjarogit/sc-woltlab-plugin-recovery/pull/2)
+
 ## Datei-PIPs aus dem WoltLab-Manifest für den Reparaturassistenten
 
 PR #1 ist im Remote-Branch `master` als `2ac2d6c` zusammengeführt. Sein Git-Baum stimmt mit dem früheren Offline-Prüfstand `b24cf17` überein. Das veröffentlichte Release `v2.7.48` ist separat zu betrachten.
