@@ -1,5 +1,13 @@
 # Übergabe: Plugin Recovery
 
+## Datei-PIPs aus dem WoltLab-Manifest für den Reparaturassistenten
+
+PR #1 ist im Remote-Branch `master` als `2ac2d6c` zusammengeführt. Sein Git-Baum stimmt mit dem früheren Offline-Prüfstand `b24cf17` überein. Das veröffentlichte Release `v2.7.48` ist separat zu betrachten.
+
+Der Paketparser liest die Installationsanweisungen im WoltLab-Namensraum und entnimmt deklarierte Archivnamen dem Inhalt des Datei-PIPs. Der Dateischritt folgt getrennt den angegebenen WCF- und App-Archiven. Der frühere Pfadattribut-Fallback bleibt für ältere Deskriptoren verfügbar. Ein vorhandenes Standardarchiv ersetzt keine ausdrücklich deklarierte WCF-Quelle.
+
+Der neue Offline-Regressionstest führte Vorschau und Dateischritt mit einem neutralen Paket aus. Der alte Parser scheiterte erwartungsgemäß an der Auswahl der deklarierten Nutzlast. Mit der Korrektur bestanden alle 14 Tests und die PHP-Syntaxprüfung. Auf PHP 8.6.0 lieferte derselbe Dateischritt drei Datei-Prüfsummen aus dem exakten SHR1NKR-Basisarchiv. Die Vorschau ließ die simulierte Site unverändert. Der private Nachweis `goal-recovery-declared-file-wizard-20261211.json` hat die SHA-256 `941d7804aa4f313a357571533df4d266625bb50c2b3ce3419a5b1eefdd19eeff`. Paketregistrierung, Prüfdaten und Wiederanlauf nach einem echten Updateabbruch stehen in WSC Lokal noch aus. [Quellen-PR #1](https://github.com/benjarogit/sc-woltlab-plugin-recovery/pull/1)
+
 ## Auslagerung gesichert und SWPM-Kopie abgelöst – 22. November 2026
 
 Der geprüfte Quellenstand `6488cc7544d252b4b8d394750d8c040b418a7b10` ist auf `codex/source-extraction-20261122` normal gepusht: [Recovery-Draft-PR1](https://github.com/benjarogit/sc-woltlab-plugin-recovery/pull/1). Originaler Master und importierte Quellenhistorie bleiben erhalten. Anschließend wurde die alte SWPM-Quellenkopie einschließlich ignorierter lokaler Buildausgaben reversibel in einen privaten Workspace-Checkpoint verschoben. Alle53 ursprünglichen Dateien wurden vorher und nachher hashgeprüft.

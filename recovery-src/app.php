@@ -7790,12 +7790,18 @@ function recoveryExtractPackageInstructionTars(string $extractDir, array &$log):
         'wcfRoot' => null,
     ];
 
+    $extractRoot = \realpath($extractDir);
+    if ($extractRoot === false) {
+        return null;
+    }
+
     $instructions = recoveryDiscoverFileInstructionTarsFromPackageXml($extractDir);
     foreach ($instructions as $instr) {
         $tarName = (string) $instr['tar'];
         $target = (string) $instr['target'];
         $tarPath = findFileInExtractDir($extractDir, '', $tarName, [$tarName]);
-        if (!$tarPath || !\is_file($tarPath)) {
+        $tarPath = $tarPath ? \realpath($tarPath) : false;
+        if ($tarPath === false || !\str_starts_with($tarPath, $extractRoot . \DIRECTORY_SEPARATOR) || !\is_file($tarPath)) {
             $log[] = $tarName . ' im Archiv nicht gefunden (package.xml-Instruction).';
 
             continue;
@@ -8470,7 +8476,7 @@ function recoveryDiscoverFileInstructionTarsFromPackageXml(string $extractDir): 
                 }
                 continue;
             }
-            if (!\preg_match('/\.(tar|tar\.gz|tgz)$/i', $path)) {
+            if (recoveryIsUnsafeArchiveRelativePath($path) || !recoveryValidateArchiveFilename($path)) {
                 continue;
             }
             $target = ($app === 'wcf') ? 'wcf' : 'app';
@@ -8481,7 +8487,7 @@ function recoveryDiscoverFileInstructionTarsFromPackageXml(string $extractDir): 
     if ($hasDefaultAppFile || $found === []) {
         $found['files.tar'] = 'app';
     }
-    if (!isset($found['files_wcf.tar'])) {
+    if (!\in_array('wcf', $found, true)) {
         $wcfTar = findFileInExtractDir($extractDir, '', 'files_wcf.tar', ['files_wcf.tar']);
         if ($wcfTar) {
             $found['files_wcf.tar'] = 'wcf';
@@ -10578,7 +10584,7 @@ function parsePackageXml($packageXmlPath) {
         return null;
     }
 
-    $xml = simplexml_load_file($packageXmlPath);
+    $xml = simplexml_load_file($packageXmlPath, \SimpleXMLElement::class, \LIBXML_NONET);
     if ($xml === false) {
         return null;
     }
@@ -10589,14 +10595,19 @@ function parsePackageXml($packageXmlPath) {
         'instructions' => []
     ];
 
-    // Finde alle Instructions
-    $instructions = $xml->xpath('//instructions[@type="install"]/instruction');
-    foreach ($instructions as $instruction) {
-        $result['instructions'][] = [
-            'type' => (string)$instruction['type'],
-            'application' => (string)$instruction['application'] ?: '',
-            'path' => (string)$instruction['path'] ?: ''
-        ];
+    // WoltLab uses namespaced elements and stores the source path as element text.
+    foreach ($xml->instructions as $block) {
+        if ((string) $block['type'] !== 'install') {
+            continue;
+        }
+        foreach ($block->instruction as $instruction) {
+            $path = \trim((string) $instruction);
+            $result['instructions'][] = [
+                'type' => (string) $instruction['type'],
+                'application' => (string) $instruction['application'],
+                'path' => $path !== '' ? $path : \trim((string) $instruction['path']),
+            ];
+        }
     }
 
     return $result;
