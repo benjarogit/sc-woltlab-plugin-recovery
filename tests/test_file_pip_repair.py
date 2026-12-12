@@ -28,6 +28,11 @@ FUNCTIONS = (
     "recoveryGuessApplicationFromPackageIdentifier",
     "recoveryParsePackageMetaFromExtractDir",
     "recoveryFilterFqcnByApplicationPrefix",
+    "recoveryDeleteDirectoryRecursive",
+    "recoveryWizardFileWarning",
+    "recoveryFindOptionsIncInExtractDir",
+    "recoveryOptionDefinitions",
+    "recoveryMergeOptionsIncFromPackage",
     "recoveryWizardExecutePlan",
     "recoveryBuildWizardRunStepRows",
     "recoveryBuildWizardRunMetricRows",
@@ -116,6 +121,146 @@ echo json_encode(recoveryDiscoverFileInstructionTarsFromPackageXml($argv[1], $me
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout), [dict(tar=tar, target=target) for tar, target in expected])
+
+    def test_options_preview_uses_only_the_global_target(self):
+        source = (ROOT / 'recovery-src/app.php').read_text()
+        program = r'''
+namespace wcf\system\database { class Database {} }
+namespace {
+''' + php_recovery_functions(source) + r'''
+$log = [];
+$plan = ['restoreOptionsInc' => true, 'dryRun' => true, 'extractDir' => $argv[1]];
+$result = recoveryWizardExecutePlan($argv[2], new \wcf\system\database\Database(), 1, $plan, $log);
+$rows = recoveryBuildWizardRunStepRows($result, $plan);
+foreach ($rows as $row) {
+    if ($row['icon'] === 'file-code') {
+        echo json_encode([$result['optionsIncMerged'], $row['detail'], recoveryWizardFileWarning($result, $plan)], JSON_THROW_ON_ERROR);
+    }
+}
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            site = root / 'site'
+            site.mkdir()
+            target = site / 'options.inc.php'
+            original = b"<?php\n// unchanged\n"
+            target.write_bytes(original)
+            valid = b"<?php\nif (!\\defined('EXAMPLE_OPTION')) \\define('EXAMPLE_OPTION', 42);\n"
+            package = root / 'package'
+            package.mkdir()
+            descriptor = package / 'package.xml'
+
+            def preview():
+                done = subprocess.run(['php', '-r', program, str(package), str(site)],
+                                      capture_output=True, text=True, timeout=20)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                merged, detail, warning = json.loads(done.stdout)
+                self.assertFalse(merged)
+                self.assertNotIn('angehängt', detail)
+                self.assertEqual(list(site.iterdir()), [target])
+                self.assertEqual(target.read_bytes(), original)
+                self.assertEqual(list(package.glob('_recovery_options_*')), [])
+                self.assertEqual(warning, 'Keine' in detail)
+                return detail
+
+            direct = package / 'options.inc.php'
+            direct.write_bytes(valid)
+            self.assertIn('Paketstamm', preview())
+            direct.unlink()
+            files = package / 'files'
+            files.mkdir()
+            (files / 'options.inc.php').write_bytes(valid)
+            self.assertIn('files/', preview())
+            direct.write_bytes(valid)
+            self.assertIn('mehrere', preview())
+            descriptor.write_text('<invalid name="demo"/>')
+            self.assertIn('Keine eindeutige', preview())
+            direct.unlink()
+            (files / 'options.inc.php').unlink()
+            apps = '<instruction type="file" application="demoapp">app.tar</instruction>'
+            wcf = '<instruction type="file" application="wcf">core.tar</instruction>'
+
+            def declare(items):
+                descriptor.write_text('<package name="com.example.addon" xmlns="http://www.woltlab.com">'
+                                      '<instructions type="install">' + items + '</instructions>'
+                                      '<instructions type="update" fromversion="1.0.0">' + wcf +
+                                      '</instructions></package>', encoding='utf-8')
+
+            tar_file(package / 'app.tar', 'options.inc.php', b'app')
+            tar_file(package / 'core.tar', 'options.inc.php', valid)
+            declare(apps + wcf)
+            direct.write_bytes(valid)
+            self.assertIn('mehrere', preview())
+            direct.unlink()
+            for _ in range(2):
+                self.assertIn('core.tar', preview())
+            declare(apps)
+            tar_file(package / 'files_wcf.tar', 'options.inc.php', b'undeclared')
+            self.assertIn('Keine', preview())
+            declare(apps + wcf + '<instruction type="file" application="wcf">other.tar</instruction>')
+            tar_file(package / 'other.tar', 'options.inc.php', b'other')
+            self.assertIn('mehrere', preview())
+
+    def test_option_definitions_and_failed_replacement(self):
+        source = (ROOT / 'recovery-src/app.php').read_text()
+        functions = php_recovery_functions(source)
+        program = r'''
+$log = [];
+$ok = recoveryMergeOptionsIncFromPackage($argv[1], $argv[2], $log);
+echo json_encode($ok);
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'options.inc.php'
+            original = b"<?php\n// existing settings\n"
+            path.write_bytes(original)
+            snippet = root / 'source.php'
+
+            def merge(code=functions):
+                done = subprocess.run(['php', '-r', code + program, str(snippet), str(root)],
+                                      capture_output=True, text=True, timeout=20)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                return json.loads(done.stdout)
+
+            for text in ['<?php // empty', '<?php echo 42;', '<?php invalid syntax',
+                         r"<?php if (!\defined('DEMO_A')) \define('DEMO_B', 42);"]:
+                snippet.write_text(text, encoding='utf-8')
+                self.assertFalse(merge())
+                self.assertEqual(path.read_bytes(), original)
+                self.assertFalse(list(root.glob('*.recovery-backup-*')))
+            snippet.write_text(r'''<?php
+/** generated */
+if (!\defined('DEMO_NUMBER')) \define('DEMO_NUMBER', -12);
+if (!\defined('DEMO_TEXT')) \define('DEMO_TEXT', 'It\'s ready; now');
+if (!\defined('WCF_OPTION_INC_PHP_SUCCESS')) \define('WCF_OPTION_INC_PHP_SUCCESS', true);
+''', encoding='utf-8')
+            path.write_bytes(original + b'?>')
+            self.assertFalse(merge())
+            self.assertEqual(path.read_bytes(), original + b'?>')
+            self.assertFalse(list(root.glob('*.recovery-backup-*')))
+            path.write_bytes(original)
+            failure = functions.replace(r'@\rename($temp, $target)', 'false')
+            self.assertNotEqual(failure, functions)
+            self.assertFalse(merge(failure))
+            self.assertEqual(path.read_bytes(), original)
+            self.assertFalse(list(root.glob('*.tmp-*')))
+            self.assertTrue(merge())
+            merged = path.read_bytes()
+            self.assertTrue(merged.startswith(original))
+            self.assertIn(b"'DEMO_NUMBER', -12", merged)
+            self.assertIn(b"It\\'s ready; now", merged)
+            self.assertNotIn(b'WCF_OPTION_INC_PHP_SUCCESS', merged)
+            self.assertEqual(merged.count(b'<?php'), 1)
+            backups = set(root.glob('*.recovery-backup-*'))
+            self.assertTrue(merge())
+            self.assertEqual(path.read_bytes(), merged)
+            self.assertEqual(set(root.glob('*.recovery-backup-*')), backups)
+            snippet.write_text(r"<?php if (!\defined('DEMO_TWO')) \define('DEMO_TWO', true);")
+            self.assertTrue(merge())
+            self.assertTrue(path.read_bytes().startswith(merged))
+            self.assertIn(b"'DEMO_TWO', true", path.read_bytes())
+            self.assertIn(original, [p.read_bytes() for p in root.glob('*.recovery-backup-*')])
 
     def test_file_only_wizard_follows_declared_install_archives(self):
         source = (ROOT / "recovery-src/app.php").read_text()

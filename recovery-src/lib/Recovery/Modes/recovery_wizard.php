@@ -111,7 +111,7 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
             'flag-checkered'
         );
         $postStillDone = \is_array($lastRun['postCheck'] ?? null) ? ($lastRun['postCheck']['stillPresent'] ?? []) : [];
-        $fileWarning = !empty($lastPlan['files']) && empty($lastRun['fileStep']['complete']);
+        $fileWarning = recoveryWizardFileWarning($lastRun, $lastPlan);
         $wizardSuccess = !$fileWarning && $lastRun !== [] && $postStillDone === [] && empty($lastRun['dryRun']);
         $doneScope = isset($state['scopeApplication']) ? (string) $state['scopeApplication'] : null;
         $rebuildFlash = isset($_GET['rebuilt']) ? recoverySessionPullFlash($authHash, 'display_rebuild') : null;
@@ -170,7 +170,6 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
             'neutralizeBootstrap' => false,
             'dbEventListeners' => false,
             'cache' => true,
-            'restoreOptionsInc' => false,
             'optionConstantFallbacks' => false,
             'disableApplication' => false,
         ], $diag['suggestedActions'] ?? []);
@@ -276,8 +275,8 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
                 <?php if ($undefConsts !== []): ?>
                 <li class="listViewItem">
                     <label class="listViewItem__head">
-                        <input type="checkbox" class="recovery-plan-chk" name="do_restore_options_inc" value="1" <?= !empty($suggest['restoreOptionsInc']) ? 'checked' : '' ?>>
-                        <span><strong>5a. options.inc.php aus Paket mergen</strong></span>
+                        <input type="checkbox" class="recovery-plan-chk" name="do_restore_options_inc" value="1">
+                        <span><strong>5a. options.inc.php aus einem vertrauenswürdigen Paket ergänzen</strong></span>
                         <span class="badge badgeRed listViewItem__badge"><?= \count($undefConsts) ?></span>
                     </label>
                 </li>

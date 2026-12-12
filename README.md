@@ -103,6 +103,8 @@ Laden Sie das Paketarchiv hoch. In der Entwicklungsversion prüft die Dateivorsc
 
 Die Übersicht zählt Klassen und den Paket-Bootstrap getrennt. Fehlt eine angeforderte Klasse oder scheitert eine Kopie, bleibt die Warnung bis zur Zusammenfassung sichtbar. Die Vorschau prüft die Quelldateien. Ob das Ziel beschreibbar ist, zeigt erst die Ausführung.
 
+**Optionen ergänzen (Entwicklungsversion).** Bei fehlenden Konstanten können Sie Schritt 5a gezielt aktivieren. Verwenden Sie nur ein vertrauenswürdiges Paket. Prüfen Sie in der Vorschau, ob eine eindeutige Quelle für die globale `options.inc.php` vorliegt. Bei mehreren möglichen Quellen bleibt die Datei unverändert. Der Assistent akzeptiert nur durch `defined` geschützte Definitionen mit einfachen Zeichenketten, Ganzzahlen oder Wahrheitswerten. Vor dem Ersetzen legt er eine Sicherung neben der Zieldatei an. Ein bereits übernommener identischer Abschnitt wird übersprungen. Dieser Schritt stellt keine Einstellungen aus der Datenbank wieder her.
+
 ---
 
 ## Sicherheit

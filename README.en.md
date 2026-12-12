@@ -103,6 +103,8 @@ Upload the package archive. In the development version, the wizard’s file prev
 
 The summary lists classes and the package bootstrap separately. A missing requested class or a failed copy triggers a warning that stays visible through the final summary. The preview checks source files. Only the actual copy confirms that the destination is writable.
 
+**Adding options (development version).** If constants are missing, you can select step 5a. Use only a trusted package. Check the preview for a single source for the global `options.inc.php`. If multiple sources are possible, the file remains unchanged. The wizard accepts only definitions guarded by `defined` with literal strings, integers or booleans. It saves a backup next to the target before replacing it and skips identical sections already imported. This step does not restore settings from the database.
+
 ---
 
 ## Security

@@ -1,5 +1,11 @@
 # Übergabe: Plugin Recovery
 
+## Optionsquelle im Assistenten – 12. Dezember 2026
+
+[Issue #3](https://github.com/benjarogit/sc-woltlab-plugin-recovery/issues/3) aufbauend auf PR #5 und #2. Schritt 5a ist abwählbar und standardmäßig aus. Vor der Korrektur meldete die Vorschau eine Zusammenführung. Jetzt bleiben Vorschau, identische Abschnitte und tatsächlicher Dateiersatz getrennt. Nur eine eindeutige Quelle im Paketstamm, im deklarierten Core-Dateiarchiv oder bei alten Verzeichnissen ohne Deskriptor unter `files/` kommt infrage. Die Auswahl durchsucht keine anderen Anwendungen.
+
+PHP 8.5.13, Syntaxprüfung und 28 lokale Tests bestanden. Prüfbuild 2.7.48 im temporären Verzeichnis erfolgreich. Die Nachprüfung der drei Reviewbefunde bestätigt die Korrekturen bei widersprüchlichen Quellen, PHP-Schlusszeichen und mehreren Importen. Der simulierte Fehler beim Ersetzen lässt das Original unverändert. Offen bleiben CI, PR-Review und der vollständige Wiederherstellungsversuch auf einer isolierten Installation. Keine Auslieferung.
+
 ## Teilreparaturen im Assistenten – 12. Dezember 2026
 
 [Issue #7](https://github.com/benjarogit/sc-woltlab-plugin-recovery/issues/7) ergänzt #6. Auf 4b211f5 meldete der Dateischritt bei einer von drei Klassen und kopiertem Bootstrap Erfolg. Der Assistent trennt nun verfügbare und kopierte Klassen vom Bootstrap. Ein unvollständiges Ergebnis warnt auch bei unauffälligem Konstantenprotokoll. Die Dateiauswahl bleibt unverändert.

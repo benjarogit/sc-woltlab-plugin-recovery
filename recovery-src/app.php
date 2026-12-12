@@ -4396,63 +4396,121 @@ function recoveryExecuteBackupFiles(string $wcfDir, bool $dryRun = false, ?int $
     ];
 }
 
-function recoveryFindOptionsIncInExtractDir(string $extractDir): ?string
+function recoveryFindOptionsIncInExtractDir(string $extractDir, string &$detail, ?string &$scratch): ?string
 {
-    $extractDir = \rtrim($extractDir, '/\\');
-    $candidates = [
-        $extractDir . '/options.inc.php',
-        $extractDir . '/files/options.inc.php',
-    ];
-    foreach ($candidates as $path) {
-        if (\is_file($path)) {
-            return $path;
-        }
+    $detail = 'Keine eindeutige options.inc.php für WoltLab Suite Core gefunden.';
+    $scratch = null;
+    $root = \realpath($extractDir);
+    if ($root === false || !\is_dir($root)) {
+        return null;
     }
 
-    try {
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($extractDir, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
-        );
-        foreach ($iterator as $file) {
-            if ($file instanceof \SplFileInfo && $file->isFile() && $file->getFilename() === 'options.inc.php') {
-                return $file->getPathname();
-            }
-        }
-    } catch (\Throwable $ignored) {
+    // Only the Core root is a valid destination. Never search application or old extraction trees.
+    $direct = $root . '/options.inc.php';
+    $descriptor = $root . '/package.xml';
+    if (\is_link($descriptor)) {
+        return null;
+    }
+    $meta = \is_file($descriptor) ? @parsePackageXml($descriptor) : null;
+    if (\is_file($descriptor) && (!$meta || $meta['package'] === '')) {
+        return null;
     }
 
-    $extractLog = [];
-    $payload = recoveryExtractPackageInstructionTars($extractDir, $extractLog);
-    if ($payload !== null) {
-        foreach (['app', 'wcf'] as $key) {
-            if (empty($payload[$key])) {
-                continue;
-            }
-            $root = \rtrim((string) $payload[$key], '/\\');
-            $direct = $root . '/options.inc.php';
-            if (\is_file($direct)) {
-                return $direct;
-            }
-            try {
-                $iterator = new \RecursiveIteratorIterator(
-                    new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
-                );
-                foreach ($iterator as $file) {
-                    if ($file instanceof \SplFileInfo && $file->isFile() && $file->getFilename() === 'options.inc.php') {
-                        return $file->getPathname();
-                    }
-                }
-            } catch (\Throwable $ignored) {
+    $targets = [];
+    if ($meta !== null) {
+        foreach (recoveryDiscoverFileInstructionTarsFromPackageXml($root, $meta, false) as $instruction) {
+            if ($instruction['target'] === 'wcf') {
+                $targets[] = $instruction['tar'];
             }
         }
     }
 
-    return null;
+    $legacy = $root . '/files/options.inc.php';
+    if (\is_file($direct) && !\is_link($direct)) {
+        if ($targets || ($meta === null && \is_file($legacy))) {
+            $detail = 'Keine Auswahl: mehrere mögliche Optionsquellen.';
+
+            return null;
+        }
+        $detail = 'Quelle im Paketstamm: options.inc.php.';
+
+        return $direct;
+    }
+    if (!$targets) {
+        if ($meta === null && \is_file($legacy) && \realpath($legacy) === $legacy) {
+            $detail = 'Quelle: files/options.inc.php.';
+
+            return $legacy;
+        }
+
+        return null;
+    }
+    if (\count($targets) !== 1) {
+        $detail = 'Keine Auswahl: mehrere Dateiarchive für WoltLab Suite Core.';
+
+        return null;
+    }
+
+    $name = \preg_replace('~^(?:\./)+~', '', $targets[0]);
+    $archive = $root . '/' . $name;
+    if (!\is_file($archive) || \realpath($archive) !== $archive) {
+        return null;
+    }
+    $folder = '_recovery_options_' . \bin2hex(\random_bytes(12));
+    if (!@\mkdir($root . '/' . $folder, 0700)) {
+        return null;
+    }
+    $scratch = $root . '/' . $folder;
+    $log = [];
+    $payload = recoveryExtractPayloadRootForTar($root, $archive, $folder, $log);
+    if ($payload === null || !\is_file($payload . '/options.inc.php') || \is_link($payload . '/options.inc.php')) {
+        return null;
+    }
+    $detail = 'Quelle: ' . $name . ' (WoltLab Suite Core).';
+
+    return $payload . '/options.inc.php';
 }
 
-function recoveryMergeOptionsIncFromPackage(string $sourceFile, string $wcfDir, array &$log, bool $dryRun = false): bool
+/** Accept only guarded literal definitions in the format written by OptionEditor. */
+function recoveryOptionDefinitions(string $source): ?string
 {
+    if (!\function_exists('token_get_all')) {
+        return null;
+    }
+    try {
+        $tokens = \token_get_all($source, \TOKEN_PARSE);
+    } catch (\ParseError $e) {
+        return null;
+    }
+    $definitions = [];
+    $statement = '';
+    foreach ($tokens as $token) {
+        if (\is_array($token) && \in_array($token[0], [\T_OPEN_TAG, \T_COMMENT, \T_DOC_COMMENT, \T_WHITESPACE], true)) {
+            continue;
+        }
+        $statement .= \is_array($token) ? $token[1] : $token;
+        if ($token !== ';') {
+            continue;
+        }
+        $pattern = <<<'RX'
+~\Aif\(!\\defined\('([A-Z_][A-Z_0-9]*)'\)\)\\define\('\1',(-?[0-9]+|true|false|'(?:[^'\\]++|\\.)*')\);\z~s
+RX;
+        if (!\preg_match($pattern, $statement, $match)) {
+            return null;
+        }
+        $statement = '';
+        if ($match[1] === 'WCF_OPTION_INC_PHP_SUCCESS') {
+            continue;
+        }
+        $definitions[] = "if (!\\defined('{$match[1]}')) \\define('{$match[1]}', {$match[2]});";
+    }
+
+    return $statement === '' && $definitions !== [] ? \implode("\n", $definitions) : null;
+}
+
+function recoveryMergeOptionsIncFromPackage(string $sourceFile, string $wcfDir, array &$log, bool $dryRun = false, ?bool &$unchanged = null): bool
+{
+    $unchanged = false;
     $target = \rtrim($wcfDir, '/\\') . '/options.inc.php';
     if (!\is_file($sourceFile) || !\is_readable($sourceFile)) {
         $log[] = '[options.inc.php] Quelle nicht lesbar: ' . $sourceFile;
@@ -4464,32 +4522,57 @@ function recoveryMergeOptionsIncFromPackage(string $sourceFile, string $wcfDir, 
 
         return false;
     }
-    if ($dryRun) {
-        $log[] = '[options.inc.php] WÜRDE Inhalt aus Paket mergen: ' . \basename($sourceFile);
+    $raw = \file_get_contents($sourceFile);
+    $source = $raw === false ? null : recoveryOptionDefinitions($raw);
+    $existing = \file_get_contents($target);
+    if ($source === null || $existing === false || !\str_starts_with($existing, '<?php') || \is_link($target)) {
+        $log[] = '[options.inc.php] Quelle oder Ziel hat kein unterstütztes Format.';
+
+        return false;
+    }
+    $marker = '// <plugin-recovery-tool> merged options.inc.php from package begin';
+    $markerEnd = '// <plugin-recovery-tool> merged options.inc.php from package end';
+    $snippet = $marker . "\n" . $source . "\n" . $markerEnd . "\n";
+    $content = \rtrim($existing) . "\n" . $snippet;
+    try {
+        foreach (\token_get_all($content, \TOKEN_PARSE) as $token) {
+            if (\is_array($token) && \in_array($token[0], [\T_CLOSE_TAG, \T_INLINE_HTML], true)) {
+                $log[] = '[options.inc.php] Ziel ist kein durchgehender PHP-Block.';
+
+                return false;
+            }
+        }
+    } catch (\ParseError $e) {
+        $log[] = '[options.inc.php] Das Ergebnis ist syntaktisch ungültig.';
+
+        return false;
+    }
+    if (\str_contains($existing, $snippet)) {
+        $unchanged = true;
+        $log[] = '[options.inc.php] Identischer Abschnitt bereits vorhanden.';
 
         return true;
     }
-    if (!\is_writable($target)) {
-        $log[] = '[options.inc.php] Ziel nicht beschreibbar.';
+    if ($dryRun) {
+        $log[] = '[options.inc.php] Vorschau: Optionsdefinitionen verfügbar.';
+
+        return true;
+    }
+    $backup = $target . '.recovery-backup-' . \date('Ymd-His') . '-' . \bin2hex(\random_bytes(4)) . '.php';
+    if (!\is_writable($target) || !@\copy($target, $backup)) {
+        $log[] = '[options.inc.php] Ziel nicht beschreibbar oder Sicherung fehlgeschlagen.';
 
         return false;
     }
-
-    $backup = $target . '.recovery-backup-' . \date('Ymd-His') . '.php';
-    if (!@\copy($target, $backup)) {
-        $log[] = '[options.inc.php] Backup des bestehenden Ziels fehlgeschlagen.';
+    $temp = $target . '.tmp-' . \bin2hex(\random_bytes(8)) . '.php';
+    $mode = \fileperms($target);
+    if ($mode === false || @\file_put_contents($temp, $content, \LOCK_EX) !== \strlen($content)
+        || !@\chmod($temp, $mode & 0777) || !@\rename($temp, $target)) {
+        @\unlink($temp);
+        $log[] = '[options.inc.php] Schreiben fehlgeschlagen. Sicherung: ' . \basename($backup);
 
         return false;
     }
-
-    $source = (string) \file_get_contents($sourceFile);
-    $marker = '// <plugin-recovery-tool> merged options.inc.php from package begin';
-    $markerEnd = '// <plugin-recovery-tool> merged options.inc.php from package end';
-    $existing = (string) \file_get_contents($target);
-    $pattern = '~' . \preg_quote($marker, '~') . '.*' . \preg_quote($markerEnd, '~') . '\s*~sU';
-    $existing = \preg_replace($pattern, '', $existing) ?? $existing;
-    $snippet = "\n" . $marker . "\n" . $source . "\n" . $markerEnd . "\n";
-    \file_put_contents($target, \rtrim($existing) . $snippet, \LOCK_EX);
     $log[] = '[options.inc.php] Paket-Inhalt angehängt (Backup: ' . \basename($backup) . ').';
 
     return true;
@@ -8417,7 +8500,7 @@ function recoveryRepairMissingPluginFilesFromPayload(
  *
  * @return list<array{tar: string, target: string}>
  */
-function recoveryDiscoverFileInstructionTarsFromPackageXml(string $extractDir, array $parsed): array
+function recoveryDiscoverFileInstructionTarsFromPackageXml(string $extractDir, array $parsed, bool $allowFallback = true): array
 {
     $parts = \explode('.', $parsed['package']);
     $defaultTarget = $parsed['isApplication'] ? (string) \end($parts) : 'wcf';
@@ -8432,10 +8515,10 @@ function recoveryDiscoverFileInstructionTarsFromPackageXml(string $extractDir, a
         }
         $found[$target . ':' . $tar] = ['tar' => $tar, 'target' => $target];
     }
-    if ($files === [] && recoveryValidateAppDirectoryName($defaultTarget)) {
+    if ($allowFallback && $files === [] && recoveryValidateAppDirectoryName($defaultTarget)) {
         $found[$defaultTarget . ':files.tar'] = ['tar' => 'files.tar', 'target' => $defaultTarget];
     }
-    if (!\in_array('wcf', \array_column($found, 'target'), true) && \is_file($extractDir . '/files_wcf.tar')) {
+    if ($allowFallback && !\in_array('wcf', \array_column($found, 'target'), true) && \is_file($extractDir . '/files_wcf.tar')) {
         $found['wcf:files_wcf.tar'] = ['tar' => 'files_wcf.tar', 'target' => 'wcf'];
     }
     return \array_values($found);
@@ -8638,7 +8721,6 @@ function recoveryBuildSystemDiagnosis(
             'neutralizeBootstrap' => $neutralizeCandidates > 0 || $logReportedMissingClasses !== [],
             'dbEventListeners' => $orphanedDbListeners !== [],
             'cache' => true,
-            'restoreOptionsInc' => $undefinedConstants !== [] && $optionsIncWritable,
             'optionConstantFallbacks' => $undefinedConstants !== [],
             'disableApplication' => $undefinedConstants !== [] && $scopeApplicationDirectory !== null && $scopeApplicationDirectory !== '',
         ],
@@ -9011,7 +9093,7 @@ function recoveryBuildWizardDoneLastRunSummaryRows(array $lastRun): array
         ],
         [
             'label' => 'options.inc.php aus Paket',
-            'hint' => 'Fehlende Konstanten aus dem Paket in options.inc.php eingetragen.',
+            'hint' => $dryRun ? 'Vorschau ohne Änderung oder Sicherung.' : ($lastRun['optionsIncDetail'] ?? 'Paketinhalt übernommen?'),
             'value' => !empty($lastRun['optionsIncMerged']) ? 'ja' : 'nein',
             'boolean' => true,
         ],
@@ -9446,6 +9528,9 @@ function recoveryResolveWizardExtractDir(string $authHash): ?string
  *   bootstrapNeutralized: list<string>,
  *   dbEventListenersDeleted: int,
  *   optionsIncMerged: bool,
+ *   optionsIncDetail: string,
+ *   optionsIncPreview: bool,
+ *   optionsIncUnchanged: bool,
  *   applicationBootstrapSkipped: bool,
  *   postCheck: array{stillPresent: list<string>, resolved: list<string>, checkedAt: int}|null,
  *   dryRun: bool
@@ -9468,6 +9553,9 @@ function recoveryWizardExecutePlan(
     $bootstrapNeutralized = [];
     $dbEventListenersDeleted = 0;
     $optionsIncMerged = false;
+    $optionsIncPreview = false;
+    $optionsIncUnchanged = false;
+    $optionsIncDetail = 'Kein Paketarchiv ausgewählt.';
     $applicationBootstrapSkipped = false;
     $scopeApp = isset($plan['scopeApplication']) && (string) $plan['scopeApplication'] !== ''
         ? (string) $plan['scopeApplication']
@@ -9482,11 +9570,24 @@ function recoveryWizardExecutePlan(
         if ($extractDir === '' || !\is_dir($extractDir)) {
             $log[] = $pfx . '[options.inc.php] Kein Paket-Archiv — Merge übersprungen.';
         } else {
-            $src = recoveryFindOptionsIncInExtractDir($extractDir);
-            if ($src === null) {
-                $log[] = $pfx . '[options.inc.php] Keine options.inc.php im Paket gefunden.';
-            } else {
-                $optionsIncMerged = recoveryMergeOptionsIncFromPackage($src, $wcfDir, $log, $dryRun);
+            $scratch = null;
+            try {
+                $src = recoveryFindOptionsIncInExtractDir($extractDir, $optionsIncDetail, $scratch);
+                $log[] = $pfx . '[options.inc.php] ' . $optionsIncDetail;
+                if ($src !== null) {
+                    $ready = recoveryMergeOptionsIncFromPackage($src, $wcfDir, $log, $dryRun, $optionsIncUnchanged);
+                    $optionsIncPreview = $dryRun && $ready;
+                    $optionsIncMerged = !$dryRun && $ready && !$optionsIncUnchanged;
+                    if ($optionsIncUnchanged) {
+                        $optionsIncDetail .= ' Identischer Abschnitt bereits vorhanden. Keine Änderung.';
+                    } elseif (!$ready) {
+                        $optionsIncDetail .= ' Zusammenführen nicht möglich.';
+                    }
+                }
+            } finally {
+                if ($scratch !== null) {
+                    recoveryDeleteDirectoryRecursive($scratch);
+                }
             }
         }
     }
@@ -9606,6 +9707,9 @@ function recoveryWizardExecutePlan(
         'bootstrapNeutralized' => $bootstrapNeutralized,
         'dbEventListenersDeleted' => $dbEventListenersDeleted,
         'optionsIncMerged' => $optionsIncMerged,
+        'optionsIncDetail' => $optionsIncDetail,
+        'optionsIncPreview' => $optionsIncPreview,
+        'optionsIncUnchanged' => $optionsIncUnchanged,
         'applicationBootstrapSkipped' => $applicationBootstrapSkipped,
         'postCheck' => $postCheck,
         'dryRun' => $dryRun,
@@ -9809,6 +9913,12 @@ function recoveryParseWizardRunLogInsights(array $execLog): array
     ];
 }
 
+function recoveryWizardFileWarning(array $result, array $plan): bool
+{
+    return (!empty($plan['files']) && empty($result['fileStep']['complete']))
+        || (!empty($plan['restoreOptionsInc']) && empty($result['optionsIncMerged']) && empty($result['optionsIncPreview']) && empty($result['optionsIncUnchanged']));
+}
+
 /**
  * @param array<string, mixed> $result
  * @param array<string, mixed> $plan
@@ -9889,8 +9999,8 @@ function recoveryBuildWizardRunStepRows(array $result, array $plan): array
             !empty($plan['restoreOptionsInc']),
             'options.inc.php mergen',
             'file-code',
-            !empty($result['optionsIncMerged']) ? 'Inhalt aus Paket angehängt (Backup neben options.inc.php)' : 'Merge nicht ausgeführt oder Paket ohne options.inc.php',
-            !empty($result['optionsIncMerged']) ? 'ok' : 'neutral'
+            !empty($result['optionsIncMerged']) ? 'Inhalt aus Paket angehängt (Backup neben options.inc.php)' : ($result['optionsIncDetail'] ?? 'Keine Zusammenführung ausgeführt.'),
+            (!empty($result['optionsIncMerged']) || !empty($result['optionsIncUnchanged'])) ? 'ok' : 'warn'
         ),
         $row(
             !empty($plan['optionConstantFallbacks']) || !empty($plan['cache']),
@@ -9975,7 +10085,7 @@ function recoveryRenderWizardRunSummary(
         $packageLabel,
         $scopeApp,
         $executedCount,
-        fileWarning: !empty($plan['files']) && empty($result['fileStep']['complete'])
+        fileWarning: recoveryWizardFileWarning($result, $plan)
     );
 
     recoveryRenderWizardSummaryTable(
@@ -10529,7 +10639,7 @@ function parsePackageXml($packageXmlPath) {
     }
 
     $xml = simplexml_load_file($packageXmlPath, \SimpleXMLElement::class, \LIBXML_NONET);
-    if ($xml === false) {
+    if ($xml === false || $xml->getName() !== 'package') {
         return null;
     }
 
