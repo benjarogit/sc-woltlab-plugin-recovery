@@ -99,7 +99,7 @@ Cleans orphaned `wcf_package_installation_queue` and `wcf_application` entries.
 
 ### Repair plugin files & Recovery Wizard
 
-Upload a package archive; the tool detects missing bootstrap classes and copies files from `files.tar` / `files_wcf.tar`. The wizard guides you through diagnosis and repair.
+Upload the package archive. In the development version, the wizard’s file preview checks the selected classes against the declared file archives. It reports missing source files and lists the package bootstrap when it will be synchronized. The preview leaves installed files unchanged. Review the selection and back up the affected files before proceeding. The repair can overwrite existing files.
 
 ---
 

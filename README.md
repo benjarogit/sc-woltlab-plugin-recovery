@@ -99,7 +99,7 @@ Bereinigt verwaiste `wcf_package_installation_queue`- und `wcf_application`-Eint
 
 ### Plugin-Dateien reparieren & Recovery-Wizard
 
-Paket-Archiv hochladen; das Tool erkennt fehlende Bootstrap-Klassen und kopiert Dateien aus `files.tar` / `files_wcf.tar`. Der Wizard führt Sie Schritt für Schritt durch Diagnose und Reparatur.
+Laden Sie das Paketarchiv hoch. In der Entwicklungsversion prüft die Dateivorschau des Assistenten die ausgewählten Klassen in den deklarierten Dateiarchiven. Sie zeigt fehlende Quelldateien an und nennt auch den Paket-Bootstrap, wenn dieser synchronisiert wird. Die Vorschau verändert keine Dateien der Installation. Prüfen Sie vor der Ausführung die Auswahl und sichern Sie die betroffenen Dateien. Die Ausführung kann vorhandene Dateien überschreiben.
 
 ---
 

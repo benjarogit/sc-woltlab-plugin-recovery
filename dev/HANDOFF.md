@@ -1,5 +1,11 @@
 # Übergabe: Plugin Recovery
 
+## Dateivorschau im Assistenten – 12. Dezember 2026
+
+[Issue #6](https://github.com/benjarogit/sc-woltlab-plugin-recovery/issues/6) wurde auf `d5e4399` mit einem neutralen Testpaket reproduziert. Die Vorschau kündigte eine im Archiv fehlende Klasse an und verschwieg die Synchronisierung des Paket-Bootstraps. Vorschau und Ausführung verwenden jetzt dieselbe Quellprüfung. Der direkte Reparaturaufruf behält sein bisheriges Verhalten.
+
+Die Offline-Regression berücksichtigt eine fehlende Datei, eine unbekannte Anwendung und einen vorhandenen Bootstrap. Ein isolierter Dateitest mit dem lokalen Prüfbuild unter PHP 8.6.0 bestätigte drei angekündigte und drei bytegenau wiederhergestellte Dateien. Die Vorschau ließ das Ziel unverändert. Schreibrechte bei der tatsächlichen Ausführung, eine unterbrochene Aktualisierung in einer Suite und die Rückkehr des Datenbankstands bleiben separat zu prüfen.
+
 ## Archivwahl im Assistenten
 
 Im Entwicklungsstand fehlte die vom Assistenten aufgerufene Funktion für die Paketmetadaten. Die Funktion verwendet jetzt den gemeinsamen XML-Parser. Eine neue Offline-Regression prüft fehlende Metadaten, das deklarierte Anwendungsverzeichnis und das Paketkürzel als Ersatz bei fehlender Angabe. Zusatzpakete verwenden das eindeutige Anwendungsziel der Datei-Anweisungen oder WCF. Mehrere verschiedene Anwendungsziele stoppen die Auswahl. Die Option zum Überspringen eines Anwendungs-Bootstraps setzt eine im Archiv ausgewiesene Anwendung voraus. Der Assistent wurde dabei nicht auf einer laufenden Website ausgeführt.

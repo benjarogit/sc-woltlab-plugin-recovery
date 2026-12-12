@@ -8312,7 +8312,8 @@ function recoveryRepairMissingPluginFilesFromPayload(
     string $wcfDir,
     array $payload,
     array $missingClasses,
-    array &$log
+    array &$log,
+    bool $dryRun = false
 ): array {
     $copied = [];
     $wcfRoot = \rtrim($wcfDir, '/\\') . \DIRECTORY_SEPARATOR;
@@ -8343,6 +8344,12 @@ function recoveryRepairMissingPluginFilesFromPayload(
             continue;
         }
 
+        if ($dryRun) {
+            $log[] = '[DRY-RUN] [Dateien] WÜRDE kopieren: ' . $class;
+
+            continue;
+        }
+
         $destDir = \dirname($dest);
         if (!\is_dir($destDir) && !@\mkdir($destDir, 0755, true)) {
             $log[] = 'Zielverzeichnis nicht anlegbar: ' . $destDir;
@@ -8364,6 +8371,12 @@ function recoveryRepairMissingPluginFilesFromPayload(
         $srcBootstrap = \rtrim($roots['wcf'], '/\\') . '/lib/bootstrap/' . $bootstrapName;
         $destBootstrap = $wcfRoot . 'lib/bootstrap/' . $bootstrapName;
         if (\is_file($srcBootstrap)) {
+            if ($dryRun) {
+                $log[] = '[DRY-RUN] [Dateien] WÜRDE synchronisieren: lib/bootstrap/' . $bootstrapName;
+
+                return $copied;
+            }
+
             $bootstrapDir = \dirname($destBootstrap);
             if (!\is_dir($bootstrapDir) && !@\mkdir($bootstrapDir, 0755, true)) {
                 $log[] = 'lib/bootstrap/ nicht anlegbar.';
@@ -9490,18 +9503,13 @@ function recoveryWizardExecutePlan(
             if ($payload !== null) {
                 $classes = $plan['classes'] ?? recoveryFindMissingBootstrapClasses($wcfDir);
                 $classes = \is_array($classes) ? $classes : [];
-                if ($dryRun) {
-                    foreach ($classes as $cn) {
-                        $log[] = $pfx . '[Dateien] WÜRDE kopieren: ' . $cn;
-                    }
-                } else {
-                    $copiedFiles = recoveryRepairMissingPluginFilesFromPayload(
-                        $wcfDir,
-                        $payload,
-                        $classes,
-                        $log
-                    );
-                }
+                $copiedFiles = recoveryRepairMissingPluginFilesFromPayload(
+                    $wcfDir,
+                    $payload,
+                    $classes,
+                    $log,
+                    $dryRun
+                );
             }
         }
     }

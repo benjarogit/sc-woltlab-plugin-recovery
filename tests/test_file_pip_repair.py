@@ -162,6 +162,8 @@ $meta = recoveryParsePackageMetaFromExtractDir($root . '/package');
 expect($meta['applicationDirectory'] === 'demoapp' && !$meta['isApplication'], 'Addon targets its declared application');
 $classes = recoveryFilterFqcnByApplicationPrefix(['demoapp\action\ReportAction', 'other\action\Unrelated'], $meta['applicationDirectory']);
 expect($classes === ['demoapp\action\ReportAction'], 'Only the chosen application is diagnosed');
+$classes[] = 'demoapp\action\AbsentAction';
+$classes[] = 'other\action\Unrelated';
 $plan = ['files' => true, 'extractDir' => $root . '/package',
     'classes' => $classes, 'dryRun' => true];
 $preview = recoveryWizardExecutePlan($site, $db, 1, $plan, $log);
@@ -170,6 +172,14 @@ expect(scandir($site) === ['.', '..', 'control.txt'], 'Preview keeps the site un
 expect(in_array('[DRY-RUN] [Dateien] WÜRDE kopieren: demoapp\action\ReportAction', $log, true),
     'Preview recognizes the declared application archive');
 
+expect(!in_array('[DRY-RUN] [Dateien] WÜRDE kopieren: demoapp\action\AbsentAction', $log, true),
+    'No copy announced for an absent class');
+expect(in_array('Im Paket nicht gefunden: lib/action/AbsentAction.class.php', $log, true),
+    'The preview explains missing files');
+expect(in_array('Kein Paket-Root für: other\action\Unrelated', $log, true),
+    'The preview explains absent application roots');
+expect(in_array('[DRY-RUN] [Dateien] WÜRDE synchronisieren: lib/bootstrap/com.example.addon.php', $log, true),
+    'The preview lists the package bootstrap');
 $plan['dryRun'] = false;
 $result = recoveryWizardExecutePlan($site, $db, 1, $plan, $log);
 expect($result['copiedFiles'] === ['lib/action/ReportAction.class.php',
