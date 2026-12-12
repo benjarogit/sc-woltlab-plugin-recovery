@@ -20,6 +20,7 @@ FUNCTIONS = (
     "recoveryExtractUndefinedConstantsFromLog",
     "recoveryExtractPackageInstructionTars",
     "recoveryClassNameToLibRelativePath",
+    "recoveryFileRepairChoices",
     "recoveryRepairMissingPluginFilesFromPayload",
     "recoveryDiscoverFileInstructionTarsFromPackageXml",
     "recoveryExtractPayloadRootForTar",
@@ -58,6 +59,100 @@ def tar_file(path, name, content):
 
 
 class FilePipRepairTests(unittest.TestCase):
+    def test_explicit_file_repair_selection(self):
+        source = (ROOT / 'recovery-src/app.php').read_text()
+        mode = ROOT / 'recovery-src/lib/Recovery/Modes/package_file_repair.php'
+        program = php_recovery_functions(source) + r'''
+define('WCF_DIR', $argv[1].'/site/');
+define('WCF_N', 1);
+define('RECOVERY_MODE_PACKAGE_FILE_REPAIR', 'files');
+$mode='files'; $authHash=''; $db=null; $effects=[]; $alerts=[];
+function recoveryBuildModeUrl(...$args){return '';}
+function recoveryHomeUrl(...$args){return '';}
+function recoveryWasPostTruncated(){return false;}
+function recoveryFindMissingBootstrapClasses($site){return ['demo\Missing'];}
+function recoveryResolveTrustedExtractDir($auth){return $GLOBALS['argv'][1].'/package';}
+function recoveryResolvePackageInputFromRequest($auth){return ['extractDir'=>recoveryResolveTrustedExtractDir($auth)];}
+function recoveryLookupPackageInDatabase($db,$name){return ['packageID'=>2,'package'=>$name];}
+function recoveryLoadPackageFileLogPaths(...$args){return ['demo/lib/Existing.class.php','demo/lib/Identical.class.php'];}
+function recoveryRenderFormModeHiddenFields(...$args){}
+function recoveryRenderActionBar(...$args){}
+function recoveryFaIcon(...$args){return '';}
+function recoveryRenderAlert($type,$body,...$args){$GLOBALS['alerts'][]=$type;}
+function clearCompiledTemplates(){$GLOBALS['effects'][]='cache';return 0;}
+function recoveryEnsureOptionConstantFallbacks(...$args){$GLOBALS['effects'][]='options';}
+function recoveryCleanupUploadWorkspace(){$GLOBALS['effects'][]='clean';}
+$_POST=json_decode($argv[3],true,flags:JSON_THROW_ON_ERROR);
+ob_start();
+include $argv[2];
+$html=ob_get_clean();
+echo json_encode(compact('html','alerts','effects'),JSON_THROW_ON_ERROR);
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            package = root / 'package'
+            package.mkdir()
+            lib = root / 'site/demo/lib'
+            lib.mkdir(parents=True)
+            existing = lib / 'Existing.class.php'
+            existing.write_bytes(b'changed')
+            (lib / 'Identical.class.php').write_bytes(b'same')
+            (lib / 'Other.class.php').write_bytes(b'not owned')
+            (package / 'package.xml').write_text(
+                '<package xmlns="http://www.woltlab.com" name="com.example.demo">'
+                '<instructions type="install"><instruction type="file" application="demo"/>'
+                '<instruction type="file" application="wcf">core.tar</instruction></instructions></package>')
+            with tarfile.open(package / 'files.tar', 'w') as archive:
+                for name, body in [('Missing', b'missing'), ('Existing', b'original'),
+                                   ('Identical', b'same'), ('Other', b'foreign')]:
+                    entry = tarfile.TarInfo(f'lib/{name}.class.php')
+                    entry.size = len(body)
+                    archive.addfile(entry, io.BytesIO(body))
+            tar_file(package / 'core.tar', 'lib/bootstrap/com.example.demo.php', b'bootstrap')
+            bootstrap = root / 'site/lib/bootstrap/com.example.demo.php'
+
+            def submit(fail_copy=False, **fields):
+                args = ['php']
+                code = program
+                if fail_copy:
+                    args.extend(['-d', 'disable_functions=copy'])
+                    code += 'function copy($src, $dest) {return false;}'
+                result = subprocess.run([*args, '-r', code, folder, str(mode), json.dumps(fields)],
+                                        text=True, capture_output=True, check=True, timeout=10)
+                return json.loads(result.stdout)
+
+            empty = submit(confirm_file_repair=1)
+            self.assertEqual(empty['effects'], [])
+            self.assertFalse((lib / 'Missing.class.php').exists())
+            self.assertFalse(bootstrap.exists())
+            html = submit(analyze_file_repair=1)['html']
+            self.assertNotIn('Other.class.php', html)
+            self.assertNotIn('Identical.class.php', html)
+            choices = re.findall(r'name="repair_files\[\]" value="([a-f0-9]+)"([^>]*)>\s*<code>([^<]+)', html)
+            self.assertEqual(len(choices), 3)
+            changed, = [c for c in choices if 'Existing.class.php' in c[2]]
+            self.assertNotIn('checked', changed[1])
+            missing, = [c for c in choices if 'Missing.class.php' in c[2]]
+            existing.write_bytes(b'updated')
+            stale = submit(confirm_file_repair=1, repair_files=[missing[0], changed[0]])
+            self.assertEqual(stale['effects'], [])
+            self.assertFalse((lib / 'Missing.class.php').exists())
+            existing.write_bytes(b'changed')
+            failed = submit(fail_copy=True, confirm_file_repair=1, repair_files=[changed[0]])
+            self.assertEqual(failed['alerts'], ['warning'])
+            self.assertEqual(failed['effects'], [])
+            self.assertEqual(existing.read_bytes(), b'changed')
+            repaired = submit(confirm_file_repair=1, repair_files=[changed[0]])
+            self.assertEqual(repaired['alerts'], ['success'])
+            self.assertEqual(repaired['effects'], ['cache', 'clean'])
+            self.assertEqual(existing.read_bytes(), b'original')
+            self.assertFalse(bootstrap.exists())
+            self.assertFalse((lib / 'Missing.class.php').exists())
+            self.assertEqual((lib / 'Other.class.php').read_bytes(), b'not owned')
+            boot, = [c for c in choices if 'bootstrap/' in c[2]]
+            self.assertEqual(submit(confirm_file_repair=1, repair_files=[boot[0]])['alerts'], ['success'])
+            self.assertEqual(bootstrap.read_bytes(), b'bootstrap')
+
     def test_wizard_upload_metadata(self):
         source = (ROOT / 'recovery-src/app.php').read_text()
         wizard = (ROOT / 'recovery-src/lib/Recovery/Modes/recovery_wizard.php').read_text()

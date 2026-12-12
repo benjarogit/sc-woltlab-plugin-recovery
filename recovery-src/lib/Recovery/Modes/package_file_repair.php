@@ -6,9 +6,17 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
     $fileRepairUrl = recoveryBuildModeUrl(RECOVERY_MODE_PACKAGE_FILE_REPAIR, $authHash);
     $wcfDir = \rtrim(WCF_DIR, '/\\') . \DIRECTORY_SEPARATOR;
     $liveMissing = recoveryFindMissingBootstrapClasses($wcfDir);
+    $fileChoices = static function (array $payload) use ($db, $wcfDir, $liveMissing): array {
+        $row = recoveryLookupPackageInDatabase($db, $payload['package']);
+        $paths = ($row['package'] ?? null) === $payload['package']
+            ? recoveryLoadPackageFileLogPaths($db, WCF_N, (int) $row['packageID'])
+            : [];
+
+        return recoveryFileRepairChoices($wcfDir, $payload, $liveMissing, $paths);
+    };
 ?>
     <h1>Plugin-Dateien reparieren</h1>
-    <p class="subtitle">Fehlende PHP-Klassen (Bootstrap-Registrierung) aus hochgeladenem Paket wiederherstellen</p>
+    <p class="subtitle">Fehlende oder geänderte PHP-Klassen mit einem gesicherten Paket vergleichen</p>
 
 <?php
     if (recoveryWasPostTruncated()) {
@@ -29,32 +37,45 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
                 }
                 recoveryRenderAlert('error', $body, null, true);
             } else {
-                $toRestore = $liveMissing;
-                if (isset($_POST['repair_classes']) && \is_array($_POST['repair_classes'])) {
-                    $toRestore = [];
-                    foreach ($_POST['repair_classes'] as $cn) {
-                        $cn = \trim((string) $cn);
-                        if ($cn !== '') {
-                            $toRestore[] = $cn;
-                        }
+                $choices = $fileChoices($payload);
+                $selection = $_POST['repair_files'] ?? [];
+                $toRestore = [];
+                $syncBootstrap = false;
+                if (!\is_array($selection) || $selection === []) {
+                    recoveryRenderAlert('warning', 'Keine Datei ausgewählt. Es wurde nichts geändert.');
+                    return;
+                }
+                foreach ($selection as $id) {
+                    if (!\is_string($id) || !isset($choices[$id])) {
+                        recoveryRenderAlert('warning', 'Die Auswahl ist nicht mehr aktuell. Bitte das Paket erneut analysieren.');
+                        return;
+                    }
+                    $class = $choices[$id]['class'];
+                    if ($class === null) {
+                        $syncBootstrap = true;
+                    } else {
+                        $toRestore[$class] = $class;
                     }
                 }
-                $copied = recoveryRepairMissingPluginFilesFromPayload($wcfDir, $payload, $toRestore, $repairLog);
-                $deletedFiles = clearCompiledTemplates();
-                $optionFbLog = [];
-                recoveryEnsureOptionConstantFallbacks($db, WCF_N, $optionFbLog);
-                recoveryCleanupUploadWorkspace();
+                $fileStep = null;
+                $copied = recoveryRepairMissingPluginFilesFromPayload(
+                    $wcfDir, $payload, \array_values($toRestore), $repairLog, false, $fileStep, $syncBootstrap
+                );
+                $deletedFiles = 0;
+                if ($copied !== []) {
+                    $deletedFiles = clearCompiledTemplates();
+                    recoveryCleanupUploadWorkspace();
+                }
 
                 $logBody = 'Kopierte Dateien: <strong>' . \count($copied) . '</strong><br>';
                 $logBody .= 'Cache-Dateien gelöscht: <strong>' . (int) $deletedFiles . '</strong><br><br>';
                 foreach ($repairLog as $line) {
                     $logBody .= '• ' . \htmlspecialchars($line) . '<br>';
                 }
-                foreach ($optionFbLog as $fbEntry) {
-                    $logBody .= \htmlspecialchars($fbEntry) . '<br>';
-                }
                 $logBody .= '<br><strong>Bitte ACP erneut testen.</strong>';
-                recoveryRenderAlert('success', $logBody, 'Reparatur abgeschlossen', true);
+                $complete = !empty($fileStep['complete']);
+                recoveryRenderAlert($complete ? 'success' : 'warning', $logBody,
+                    $complete ? 'Ausgewählte Dateien kopiert' : 'Dateien nicht vollständig kopiert', true);
                 recoveryRenderActionBar([
                     '<a href="' . \htmlspecialchars(recoveryHomeUrl($authHash)) . '" class="button buttonPrimary">' . recoveryFaIcon(16, 'house') . ' Zurück zum Start</a>',
                 ]);
@@ -76,9 +97,9 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
                 }
                 recoveryRenderAlert('error', $body, null, true);
             } else {
-                $missingNow = recoveryFindMissingBootstrapClasses($wcfDir);
+                $choices = $fileChoices($payload);
                 $analyzeBody = 'Paket <code>' . \htmlspecialchars((string) ($payload['package'] ?? $packageInput['packageIdentifier'] ?? '')) . '</code>'
-                    . ' (App: <code>' . \htmlspecialchars((string) ($payload['applicationDirectory'] ?? '')) . '</code>)<br>';
+                    . ' (Anwendungen: <code>' . \htmlspecialchars(\implode(', ', \array_keys($payload['roots']))) . '</code>)<br>';
                 foreach ($analyzeLog as $line) {
                     $analyzeBody .= \htmlspecialchars($line) . '<br>';
                 }
@@ -90,16 +111,20 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
         <input type="hidden" name="confirm_file_repair" value="1">
 
         <section class="section">
-            <header class="sectionHeader"><h2 class="sectionTitle">Fehlende Klassen auf dem Server</h2></header>
-        <?php if ($missingNow === []): ?>
-            <p>Keine fehlenden Bootstrap-Klassen erkannt. Sie können trotzdem Bootstrap aus dem Paket synchronisieren.</p>
+            <header class="sectionHeader">
+                <h2 class="sectionTitle">Dateien aus dem Paket wiederherstellen</h2>
+                <p class="sectionDescription">Vorhandene Dateien werden nur bei Auswahl überschrieben. Sichern Sie diese vorher. Die Auswahl stellt weder Datenbankinhalte noch die Paketversion wieder her.</p>
+            </header>
+        <?php if ($choices === []): ?>
+            <p>Keine passenden Dateien gefunden. Der Vergleich berücksichtigt fehlende Bootstrap-Klassen, registrierte Klassen dieses Pakets und dessen Bootstrap.</p>
         <?php else: ?>
             <ul class="recovery-step-list">
-            <?php foreach ($missingNow as $cn): ?>
+            <?php foreach ($choices as $id => $choice): ?>
                 <li class="recovery-step-list__item">
                     <label class="recovery-checkbox-label">
-                        <input type="checkbox" name="repair_classes[]" value="<?= \htmlspecialchars($cn) ?>" checked>
-                        <code><?= \htmlspecialchars($cn) ?></code>
+                        <input type="checkbox" name="repair_files[]" value="<?= $id ?>"<?= $choice['missing'] ? ' checked' : '' ?>>
+                        <code><?= \htmlspecialchars($choice['path']) ?></code>
+                        <?= $choice['missing'] ? 'fehlt' : 'weicht vom Archiv ab' ?>
                     </label>
                 </li>
             <?php endforeach; ?>
@@ -108,9 +133,11 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
         </section>
 
         <?php
-        recoveryRenderActionBar([
-            '<button type="submit" class="button buttonPrimary">' . recoveryFaIcon(16, 'screwdriver-wrench') . ' Dateien jetzt wiederherstellen + Cache leeren</button>',
-        ]);
+        if ($choices !== []) {
+            recoveryRenderActionBar([
+                '<button type="submit" class="button buttonPrimary">' . recoveryFaIcon(16, 'screwdriver-wrench') . ' Auswahl wiederherstellen und Cache leeren</button>',
+            ]);
+        }
         ?>
     </form>
 <?php
@@ -122,8 +149,8 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
             '<strong>Typisches Symptom:</strong> ACP zeigt <code>ClassNotFoundException</code> für eine Klasse, die im Bootstrap '
             . '(<code>lib/bootstrap/de.*.php</code>) registriert ist, deren <code>.class.php</code> auf dem Server fehlt '
             . '(z.&nbsp;B. nach partiellem Löschen von <code>demoapp/lib/</code>).<br><br>'
-            . 'Das Tool liest <code>lib/bootstrap/*.php</code>, findet fehlende Klassen und kopiert sie aus Ihrem '
-            . '<strong>Paket-Archiv</strong> (<code>files.tar</code> / <code>files_wcf.tar</code>), leert danach den Cache und räumt Uploads auf.',
+            . 'Vergleichen Sie die Installation mit dem gesicherten Paketarchiv. Prüfen Sie die vorausgewählten fehlenden Dateien. '
+            . 'Wählen Sie abweichende Dateien nur aus, wenn Sie die lokale Fassung überschreiben möchten.',
             'Wann dieser Modus hilft',
             true
         );

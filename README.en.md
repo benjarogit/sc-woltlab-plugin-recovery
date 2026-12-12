@@ -99,6 +99,8 @@ Cleans orphaned `wcf_package_installation_queue` and `wcf_application` entries.
 
 ### Repair plugin files & Recovery Wizard
 
+In the development version, “Repair plugin files” also lists modified classes recorded in the package file log. Missing files are preselected. Select existing files explicitly to overwrite them. You can select the package bootstrap separately. An empty or stale selection copies nothing. Use a trusted archive of the intended version. This repair leaves the options file unchanged.
+
 Upload the package archive. In the development version, the wizard’s file preview checks the selected classes against the declared file archives. It reports missing source files and lists the package bootstrap when it will be synchronized. The preview leaves installed files unchanged. Review the selection and back up the affected files before proceeding. The repair can overwrite existing files.
 
 The summary lists classes and the package bootstrap separately. A missing requested class or a failed copy triggers a warning that stays visible through the final summary. The preview checks source files. Only the actual copy confirms that the destination is writable.
