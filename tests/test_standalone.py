@@ -53,7 +53,7 @@ class StandaloneBuildTests(unittest.TestCase):
         return dict(self.env, PATH=str(folder) + os.pathsep + self.env.get('PATH', ''),
                     RECOVERY_TEST_TRACE=str(trace)), trace
 
-    def test_build_without_swpm_and_without_source_version_changes(self):
+    def test_standalone_build_preserves_source_versions(self):
         artifact = self.build()
         self.assertTrue(artifact.is_file())
         self.assertTrue((self.output / 'plugin-recovery-tool.php').is_file())

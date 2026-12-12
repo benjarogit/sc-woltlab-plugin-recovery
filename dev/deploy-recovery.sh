@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Explicit development copy only. Take and verify a WSC Lokal snapshot first.
+# Explicit development copy only. Take and verify a full database and file snapshot first.
 # No parent .env, implicit target, automatic build or replacement of existing tools.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

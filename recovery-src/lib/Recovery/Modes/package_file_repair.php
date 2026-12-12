@@ -121,7 +121,7 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
             'warning',
             '<strong>Typisches Symptom:</strong> ACP zeigt <code>ClassNotFoundException</code> für eine Klasse, die im Bootstrap '
             . '(<code>lib/bootstrap/de.*.php</code>) registriert ist, deren <code>.class.php</code> auf dem Server fehlt '
-            . '(z.&nbsp;B. nach partiellem Löschen von <code>shrinkr/lib/</code>).<br><br>'
+            . '(z.&nbsp;B. nach partiellem Löschen von <code>demoapp/lib/</code>).<br><br>'
             . 'Das Tool liest <code>lib/bootstrap/*.php</code>, findet fehlende Klassen und kopiert sie aus Ihrem '
             . '<strong>Paket-Archiv</strong> (<code>files.tar</code> / <code>files_wcf.tar</code>), leert danach den Cache und räumt Uploads auf.',
             'Wann dieser Modus hilft',
@@ -143,12 +143,12 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
         <?php recoveryRenderFormModeHiddenFields(RECOVERY_MODE_PACKAGE_FILE_REPAIR, $authHash); ?>
         <input type="hidden" name="analyze_file_repair" value="1">
         <div class="form-group">
-            <label for="package_file">Paket-Archiv (.tar.gz) — z.&nbsp;B. de.sunnyc.wsc.shrinkr_v1.0.17.tar.gz</label>
+            <label for="package_file">Paket-Archiv (.tar.gz) — z.&nbsp;B. com.example.demoapp_v1.0.17.tar.gz</label>
             <input type="file" name="package_file" id="package_file" accept=".tar,.tar.gz,.tgz" required>
         </div>
         <div class="form-group">
             <label for="file_repair_package_id">Optional Paket-ID</label>
-            <input type="text" name="package_identifier" id="file_repair_package_id" placeholder="de.sunnyc.wsc.shrinkr" class="recovery-input--package-id">
+            <input type="text" name="package_identifier" id="file_repair_package_id" placeholder="com.example.demoapp" class="recovery-input--package-id">
         </div>
         <?php
         recoveryRenderActionBar([

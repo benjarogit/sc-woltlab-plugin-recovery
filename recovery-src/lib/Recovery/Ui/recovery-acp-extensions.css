@@ -2984,10 +2984,6 @@ html[data-color-scheme="system"] .recovery-grid-card p {
     margin: 12px 0 16px;
 }
 
-.recovery-plan-package-alt[hidden] {
-    display: none !important;
-}
-
 .recovery-result-actions {
     display: flex;
     flex-wrap: wrap;
@@ -3819,27 +3815,6 @@ html[data-color-scheme="system"] .recovery-grid-card p {
     margin-top: 0;
 }
 
-.recovery-uninstall-pkg-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.recovery-uninstall-pkg-list__item {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px 16px;
-    padding: 12px 14px;
-    border: 1px solid var(--wcfContentBorderInner, #ddd);
-    border-radius: var(--recovery-radius-sm, 6px);
-    background: var(--wcfContentBackground, #fff);
-}
-
 .recovery-muted-inline {
     margin: 6px 0 0;
     font-size: 13px;
@@ -3948,10 +3923,6 @@ html[data-color-scheme="system"] .recovery-grid-card p {
 
 .recovery-loading--visible {
     display: block;
-}
-
-.recovery-plan-change-pkg {
-    margin-left: 8px;
 }
 
 .recovery-next-list--panel {

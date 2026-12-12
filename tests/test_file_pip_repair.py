@@ -29,6 +29,10 @@ FUNCTIONS = (
     "recoveryParsePackageMetaFromExtractDir",
     "recoveryFilterFqcnByApplicationPrefix",
     "recoveryWizardExecutePlan",
+    "recoveryBuildWizardRunStepRows",
+    "recoveryBuildWizardRunMetricRows",
+    "recoveryBuildWizardDoneLastRunSummaryRows",
+    "recoveryBuildWizardRunInterpretation",
 )
 
 
@@ -137,6 +141,8 @@ echo json_encode(recoveryDiscoverFileInstructionTarsFromPackageXml($argv[1], $me
             tar_file(package / "files_wcf.tar", bootstrap, b"unused default archive")
             tar_file(package / "update-only.tar", cls, b"not an install instruction")
 
+            ui = (ROOT / "recovery-src/lib/Recovery/Ui/RecoveryUi.php").read_text()
+            alert, = re.findall(r"(?ms)^function recoveryRenderWizardCompletionAlert\(.*?^\}", ui)
             program = r'''
 namespace wcf\system\database {
     class Database {
@@ -146,7 +152,8 @@ namespace wcf\system\database {
     }
 }
 namespace {
-''' + php_recovery_functions(source) + r'''
+''' + php_recovery_functions(source) + alert + r'''
+function recoveryRenderAlert($type, $body, $title, $html) { echo $type . "|" . $title . "|" . $body; }
 function expect(bool $ok, string $test): void {
     if (!$ok) {
         throw new RuntimeException($test);
@@ -162,6 +169,8 @@ $meta = recoveryParsePackageMetaFromExtractDir($root . '/package');
 expect($meta['applicationDirectory'] === 'demoapp' && !$meta['isApplication'], 'Addon targets its declared application');
 $classes = recoveryFilterFqcnByApplicationPrefix(['demoapp\action\ReportAction', 'other\action\Unrelated'], $meta['applicationDirectory']);
 expect($classes === ['demoapp\action\ReportAction'], 'Only the chosen application is diagnosed');
+$classes[] = 'demoapp\action\AbsentAction';
+$classes[] = 'other\action\Unrelated';
 $plan = ['files' => true, 'extractDir' => $root . '/package',
     'classes' => $classes, 'dryRun' => true];
 $preview = recoveryWizardExecutePlan($site, $db, 1, $plan, $log);
@@ -170,6 +179,14 @@ expect(scandir($site) === ['.', '..', 'control.txt'], 'Preview keeps the site un
 expect(in_array('[DRY-RUN] [Dateien] WÜRDE kopieren: demoapp\action\ReportAction', $log, true),
     'Preview recognizes the declared application archive');
 
+expect(!in_array('[DRY-RUN] [Dateien] WÜRDE kopieren: demoapp\action\AbsentAction', $log, true),
+    'No copy announced for an absent class');
+expect(in_array('Im Paket nicht gefunden: lib/action/AbsentAction.class.php', $log, true),
+    'The preview explains missing files');
+expect(in_array('Kein Paket-Root für: other\action\Unrelated', $log, true),
+    'The preview explains absent application roots');
+expect(in_array('[DRY-RUN] [Dateien] WÜRDE synchronisieren: lib/bootstrap/com.example.addon.php', $log, true),
+    'The preview lists the package bootstrap');
 $plan['dryRun'] = false;
 $result = recoveryWizardExecutePlan($site, $db, 1, $plan, $log);
 expect($result['copiedFiles'] === ['lib/action/ReportAction.class.php',
@@ -178,6 +195,42 @@ expect(file_get_contents($site . '/demoapp/lib/action/ReportAction.class.php') =
     'Application file comes from the declared install archive');
 expect(file_get_contents($site . '/lib/bootstrap/com.example.addon.php') === 'declared WCF bootstrap',
     'Bootstrap comes from the declared WCF archive');
+function fileRow(array $result, array $plan): array {
+    foreach (recoveryBuildWizardRunStepRows($result, $plan) as $row) {
+        if ($row['icon'] === 'file-arrow-up') return $row;
+    }
+    throw new RuntimeException('Missing file step');
+}
+expect(fileRow($result, $plan)['status'] === 'warn', 'One class plus bootstrap cannot satisfy three requests');
+expect(str_contains(fileRow($preview, $plan)['detail'], '1 von 3 Klassen im Archiv'), 'Preview counts available classes');
+expect(recoveryBuildWizardRunMetricRows($result)[0]['badge'] === 'badgeYellow', 'Partial copy metric');
+expect(str_contains(recoveryBuildWizardDoneLastRunSummaryRows($result)[1]['hint'], '1 von 3'), 'Partial final summary');
+expect(str_contains(implode(' ', recoveryBuildWizardRunInterpretation($result, $plan)), '1 von 3'), 'Partial interpretation');
+$plan['classes'] = [$classes[1]];
+$only = recoveryWizardExecutePlan($site, $db, 1, $plan, $log);
+expect(count($only['copiedFiles']) === 1 && fileRow($only, $plan)['status'] === 'warn', 'Bootstrap alone is insufficient');
+$plan['classes'] = [$classes[0]];
+$full = recoveryWizardExecutePlan($site, $db, 1, $plan, $log);
+foreach (['run', 'done'] as $phase) {
+    ob_start();
+    recoveryRenderWizardCompletionAlert($phase, true, false, fileWarning: !$preview['fileStep']['complete']);
+    $alert = ob_get_clean();
+    expect(str_starts_with($alert, 'warning|Dry-Run') && str_contains($alert, 'unvollständig'), 'Incomplete preview: ' . $phase);
+    foreach ([$result, $only, $full] as $run) {
+        ob_start();
+        recoveryRenderWizardCompletionAlert($phase, false, false, true, fileWarning: !$run['fileStep']['complete']);
+        expect(str_starts_with(ob_get_clean(), $run === $full ? 'success|' : 'warning|'), 'Completion alert: ' . $phase);
+    }
+}
+expect(fileRow($full, $plan)['status'] === 'ok', 'Complete repair');
+$target = $site . '/lib/bootstrap/com.example.addon.php';
+unlink($target);
+mkdir($target);
+$failed = recoveryWizardExecutePlan($site, $db, 1, $plan, $log);
+expect(fileRow($failed, $plan)['status'] === 'warn', 'Bootstrap write failure');
+unset($plan['extractDir']);
+$missing = recoveryWizardExecutePlan($site, $db, 1, $plan, $log);
+expect(fileRow($missing, $plan)['status'] === 'warn', 'No archive');
 expect(file_get_contents($site . '/control.txt') === 'keep', 'Unrelated file is untouched');
 }
 '''

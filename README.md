@@ -81,6 +81,8 @@ Defekte ACP-Menüeinträge entfernen (per Identifier oder hochgeladenem `.tar`/`
 
 ### Plugin Uninstall
 
+Gib für eine neue Analyse die Paketkennung ein oder lade das Paketarchiv hoch. Prüfe vor dem Entfernen, ob die angezeigte Kennung zum betroffenen Paket gehört.
+
 3-Schritt-Assistent: Analyse aller PIP-Ressourcen → optionales SQL-Backup → Ausführung. Dry-Run möglich. **Unwiderruflich** — vorher Datenbank sichern.
 
 ### User Management
@@ -97,7 +99,9 @@ Bereinigt verwaiste `wcf_package_installation_queue`- und `wcf_application`-Eint
 
 ### Plugin-Dateien reparieren & Recovery-Wizard
 
-Paket-Archiv hochladen; das Tool erkennt fehlende Bootstrap-Klassen und kopiert Dateien aus `files.tar` / `files_wcf.tar`. Der Wizard führt Sie Schritt für Schritt durch Diagnose und Reparatur.
+Laden Sie das Paketarchiv hoch. In der Entwicklungsversion prüft die Dateivorschau des Assistenten die ausgewählten Klassen in den deklarierten Dateiarchiven. Sie zeigt fehlende Quelldateien an und nennt auch den Paket-Bootstrap, wenn dieser synchronisiert wird. Die Vorschau verändert keine Dateien der Installation. Prüfen Sie vor der Ausführung die Auswahl und sichern Sie die betroffenen Dateien. Die Ausführung kann vorhandene Dateien überschreiben.
+
+Die Übersicht zählt Klassen und den Paket-Bootstrap getrennt. Fehlt eine angeforderte Klasse oder scheitert eine Kopie, bleibt die Warnung bis zur Zusammenfassung sichtbar. Die Vorschau prüft die Quelldateien. Ob das Ziel beschreibbar ist, zeigt erst die Ausführung.
 
 ---
 

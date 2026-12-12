@@ -26,19 +26,12 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
     $wizardHomeLink = ' <a href="' . \htmlspecialchars(recoveryHomeUrl($authHash)) . '">← Andere Situation wählen</a>';
     $wizardEmergencyFixed = recoverySessionGetEmergencyFixed($authHash);
     if ($wizardEmergencyFixed !== null) {
-        $suggestedPkg = '';
-        foreach (recoveryExtractMissingClassesFromLog($wcfDir) as $cn) {
-            if (\preg_match('/^([a-z0-9]+)\\\\/', (string) $cn, $m)) {
-                $suggestedPkg = 'de.sunnyc.wsc.' . $m[1];
-                break;
-            }
-        }
-        $removeUrl = recoveryBuildModeUrl(RECOVERY_MODE_PLUGIN_UNINSTALL, $authHash, $suggestedPkg !== '' ? ['package_identifier' => $suggestedPkg] : []);
+        $removeUrl = recoveryBuildModeUrl(RECOVERY_MODE_PLUGIN_UNINSTALL, $authHash);
         ?>
     <?php
     recoveryRenderAlert(
         'warning',
-        '<strong>ACP-Notfall wurde bereits ausgeführt.</strong> Dateien nicht wiederherstellen — Plugin vollständig entfernen. '
+        '<strong>ACP-Notfall wurde bereits ausgeführt.</strong> Wenn Sie ein Plugin entfernen möchten, wählen Sie das betroffene Paket und prüfen Sie die Analyse. '
         . '<a href="' . \htmlspecialchars($removeUrl) . '" class="button recovery-emergency-banner__btn">'
         . recoveryFaIcon(16, 'trash-can') . ' Plugin entfernen</a>',
         null,
@@ -48,13 +41,31 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
         <?php
     }
 
-    if ($phase === 'run' && isset($_POST['wizard_execute'])) {
-        if (recoveryHasUploadedPackageFile()) {
-            $upload = recoveryHandlePackageUpload($_FILES['package_file']);
-            if ($upload['ok'] && !empty($upload['extractDir'])) {
-                recoveryStorePackageContext($authHash, (string) $upload['packageIdentifier'], $upload['extractDir']);
-            }
+    if (($phase === 'plan' || isset($_POST['wizard_to_plan']) || ($phase === 'run' && isset($_POST['wizard_execute'])))
+        && ($_FILES['package_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE
+    ) {
+        if (!recoveryHasUploadedPackageFile()) {
+            recoveryRenderAlert('error', 'Der Upload ist fehlgeschlagen. Bitte prüfen Sie die Dateigröße und laden Sie das Archiv erneut hoch.');
+            echo $wizardHomeLink;
+            return;
         }
+        $upload = recoveryHandlePackageUpload($_FILES['package_file']);
+        $meta = !empty($upload['ok']) && !empty($upload['extractDir'])
+            ? recoveryParsePackageMetaFromExtractDir($upload['extractDir'])
+            : null;
+        $state = recoveryWizardLoadState($authHash);
+        if ($meta === null || $meta['package'] !== $upload['packageIdentifier']
+            || !recoveryWizardAcceptsPlanArchive($state, $meta)
+        ) {
+            recoveryRenderAlert('error', 'Das Archiv passt nicht zur Diagnose. Bitte starten Sie mit dem gewünschten Paket eine neue Analyse.');
+            echo $wizardHomeLink;
+            return;
+        }
+        recoveryStorePackageContext($authHash, $meta['package'], $upload['extractDir']);
+        recoveryWizardSaveState($authHash, ['extractDir' => $upload['extractDir']]);
+    }
+
+    if ($phase === 'run' && isset($_POST['wizard_execute'])) {
         $wizardState = recoveryWizardLoadState($authHash);
         $scopeForRun = isset($wizardState['scopeApplication']) ? (string) $wizardState['scopeApplication'] : '';
         $plan = [
@@ -100,7 +111,8 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
             'flag-checkered'
         );
         $postStillDone = \is_array($lastRun['postCheck'] ?? null) ? ($lastRun['postCheck']['stillPresent'] ?? []) : [];
-        $wizardSuccess = $lastRun !== [] && $postStillDone === [] && empty($lastRun['dryRun']);
+        $fileWarning = !empty($lastPlan['files']) && empty($lastRun['fileStep']['complete']);
+        $wizardSuccess = !$fileWarning && $lastRun !== [] && $postStillDone === [] && empty($lastRun['dryRun']);
         $doneScope = isset($state['scopeApplication']) ? (string) $state['scopeApplication'] : null;
         $rebuildFlash = isset($_GET['rebuilt']) ? recoverySessionPullFlash($authHash, 'display_rebuild') : null;
     ?>
@@ -128,7 +140,8 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
             '',
             '',
             0,
-            $postStillDone !== [] ? (string) ($postStillDone[0] ?? '') : null
+            $postStillDone !== [] ? (string) ($postStillDone[0] ?? '') : null,
+            $fileWarning
         );
         if ($postStillDone !== []) {
             recoveryRenderWizardPostCheckActions($authHash, $wizardUrl, $doneScope !== '' ? $doneScope : null);
@@ -137,10 +150,6 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
     <?php recoveryRenderWizardLastRunSummary($lastRun); ?>
     <?php
         $donePkgId = (string) ($state['packageLabel'] ?? '');
-        $pkgCtxDone = recoveryLoadPackageContext($authHash);
-        if ($donePkgId === '' && !empty($pkgCtxDone['packageIdentifier'])) {
-            $donePkgId = (string) $pkgCtxDone['packageIdentifier'];
-        }
         recoveryRenderWizardCleanupSection($authHash, $wizardUrl, $recoveryBaseUrl, $donePkgId, $wizardSuccess);
     ?>
     <?php if (!recoveryUsesNativeAcpUi()): ?></div><?php endif; ?>
@@ -150,12 +159,6 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
     </div>
 <?php
     } elseif ($phase === 'plan' || isset($_POST['wizard_to_plan'])) {
-        if (recoveryHasUploadedPackageFile()) {
-            $upload = recoveryHandlePackageUpload($_FILES['package_file']);
-            if ($upload['ok'] && !empty($upload['extractDir'])) {
-                recoveryStorePackageContext($authHash, (string) $upload['packageIdentifier'], $upload['extractDir']);
-            }
-        }
         $state = recoveryWizardLoadState($authHash);
         $scopeApp = isset($state['scopeApplication']) ? (string) $state['scopeApplication'] : null;
         $scopeApp = $scopeApp !== '' ? $scopeApp : null;
@@ -175,12 +178,8 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
         if ($scopeApp !== null) {
             $missing = recoveryFilterFqcnByApplicationPrefix($missing, $scopeApp);
         }
-        $pkgCtx = recoveryLoadPackageContext($authHash);
         $extractDir = recoveryResolveWizardExtractDir($authHash);
-        $sessionPackageId = (string) ($pkgCtx['packageIdentifier'] ?? $state['packageLabel'] ?? '');
-        if ($extractDir !== null) {
-            recoveryWizardSaveState($authHash, ['extractDir' => $extractDir]);
-        }
+        $sessionPackageId = (string) ($state['packageLabel'] ?? '');
         $wizardRec = recoveryBuildWizardRecommendations($diag, $sessionPackageId !== '' ? $sessionPackageId : null);
         $acpAlreadyFixed = recoverySessionGetEmergencyFixed($authHash) !== null;
         $recByKey = [];
@@ -214,30 +213,12 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
         <?php recoveryRenderWizardRecommendationsPanel($wizardRec); ?>
     <?php recoveryRenderPanelEnd(); ?>
 
-    <?php if ($extractDir || $sessionPackageId !== ''): ?>
-    <?php
-        $pkgBanner = '<strong>Paket aus Schritt 1:</strong> ';
-        if ($sessionPackageId !== '') {
-            $pkgBanner .= '<code>' . \htmlspecialchars($sessionPackageId, ENT_QUOTES, 'UTF-8') . '</code> ';
-        }
-        $pkgBanner .= '— kein erneuter Upload nötig. '
-            . '<button type="button" class="button small recovery-plan-change-pkg" id="recoveryPlanChangePackage">Anderes Paket</button>';
-        recoveryRenderAlert('success', $pkgBanner, null, true);
-    ?>
-    <div id="recoveryPlanPackageAlt" class="recovery-plan-package-alt<?= recoveryUsesNativeAcpUi() ? '' : ' recovery-panel' ?>" hidden>
-        <?php recoveryRenderFileInput('wizard_package_file_plan', 'package_file', 'Anderes Paket-Archiv (.tar.gz)', ['accept' => '.tar,.tar.gz,.tgz']); ?>
-    </div>
-    <?php endif; ?>
-
     <form id="recoveryPlanForm" method="POST" enctype="multipart/form-data" action="<?= \htmlspecialchars($wizardUrl) ?>"
         data-recovery-loading="Recovery-Schritte werden ausgeführt …"
         data-recovery-loading-steps="Reihenfolge: Paketliste → Dateien → Bootstrap → DB-Listener → Cache. Bitte nicht abbrechen.">
         <?php recoveryRenderFormModeHiddenFields(RECOVERY_MODE_RECOVERY_WIZARD, $authHash); ?>
         <input type="hidden" name="wizard_phase" value="run">
         <input type="hidden" name="wizard_execute" value="1">
-        <?php if ($extractDir): ?>
-        <input type="hidden" name="extract_dir" value="<?= \htmlspecialchars($extractDir) ?>">
-        <?php endif; ?>
 
         <section class="section">
             <header class="sectionHeader">
@@ -359,29 +340,19 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
             <?php recoveryRenderPanelEnd(); ?>
             <?php endif; ?>
 
-            <?php if (!$extractDir && $sessionPackageId === ''): ?>
             <?php
-                recoveryRenderAlert(
-                    'warning',
-                    'Für Schritt 2: <strong>Paket-Archiv hochladen</strong> — Standard-WoltLab-<code>.tar.gz</code> '
-                    . 'mit <code>package.xml</code> und <code>files.tar</code>.',
-                    null,
-                    true
+                if ($extractDir) {
+                    recoveryRenderAlert('success', 'Ein Paketarchiv ist bereits ausgewählt. Sie können es hier ersetzen.');
+                } elseif ($sessionPackageId !== '') {
+                    recoveryRenderAlert('info', 'Für die Dateiwiederherstellung laden Sie das Archiv für ' . $sessionPackageId . ' hoch.');
+                }
+                recoveryRenderFileInput(
+                    'wizard_package_file_plan',
+                    'package_file',
+                    $extractDir ? 'Paketarchiv ersetzen (optional)' : 'Paketarchiv für die Dateiwiederherstellung',
+                    ['accept' => '.tar,.tar.gz,.tgz']
                 );
             ?>
-            <?php recoveryRenderFileInput('wizard_package_file_plan', 'package_file', 'Paket (.tar.gz)', ['accept' => '.tar,.tar.gz,.tgz']); ?>
-            <?php elseif (!$extractDir && $sessionPackageId !== ''): ?>
-            <?php
-                recoveryRenderAlert(
-                    'info',
-                    'Paket-ID gespeichert: <code>' . \htmlspecialchars($sessionPackageId, ENT_QUOTES, 'UTF-8') . '</code>. '
-                    . 'Für <strong>Schritt 2 (Dateien)</strong> bitte das Archiv nachreichen.',
-                    null,
-                    true
-                );
-            ?>
-            <?php recoveryRenderFileInput('wizard_package_file_plan', 'package_file', 'Paket-Archiv (.tar.gz)', ['accept' => '.tar,.tar.gz,.tgz']); ?>
-            <?php endif; ?>
         </section>
 
         <?php if (recoveryUsesNativeAcpUi()): ?>
@@ -433,11 +404,10 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
     (function () {
         var allBtn = document.getElementById('recoveryPlanSelectAll');
         var noneBtn = document.getElementById('recoveryPlanSelectNone');
-        var changePkg = document.getElementById('recoveryPlanChangePackage');
-        var pkgAlt = document.getElementById('recoveryPlanPackageAlt');
+        var upload = document.getElementById('wizard_package_file_plan');
         var filesChk = document.getElementById('recoveryPlanDoFiles');
         var filesWarn = document.getElementById('recoveryPlanFilesWarn');
-        var hasPackage = <?= \json_encode($extractDir !== null || $sessionPackageId !== '') ?>;
+        var hasPackage = <?= \json_encode($extractDir !== null) ?>;
         function setPlanChecks(checked) {
             document.querySelectorAll('.recovery-plan-chk:not(:disabled)').forEach(function (c) {
                 c.checked = checked;
@@ -446,19 +416,12 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
         }
         function syncFilesWarn() {
             if (!filesWarn || !filesChk) { return; }
-            filesWarn.hidden = !(filesChk.checked && !hasPackage && !pkgAlt || (pkgAlt && pkgAlt.hidden));
-            if (filesChk.checked && !hasPackage) {
-                filesWarn.hidden = pkgAlt && !pkgAlt.hidden;
-            }
+            var selected = upload && upload.files && upload.files.length > 0;
+            filesWarn.hidden = !filesChk.checked || hasPackage || selected;
         }
         if (allBtn) { allBtn.addEventListener('click', function () { setPlanChecks(true); }); }
         if (noneBtn) { noneBtn.addEventListener('click', function () { setPlanChecks(false); }); }
-        if (changePkg && pkgAlt) {
-            changePkg.addEventListener('click', function () {
-                pkgAlt.hidden = !pkgAlt.hidden;
-                syncFilesWarn();
-            });
-        }
+        if (upload) { upload.addEventListener('change', syncFilesWarn); }
         if (filesChk) {
             filesChk.addEventListener('change', syncFilesWarn);
             syncFilesWarn();
@@ -552,6 +515,10 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
             }
         }
 
+        if ($fullServerScan) {
+            recoveryWizardSaveState($authHash, ['extractDir' => null, 'isApplication' => false, 'packageLabel' => '']);
+            $packageLabel = '';
+        }
         $runDiagnoseNow = $fullServerScan || !empty($_POST['wizard_backup_continue']);
         if ($phase === 'diagnose' && !$runDiagnoseNow) {
             $phase = 'backup';
@@ -835,9 +802,6 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
     <?php endif; ?>
 
     <?php
-        $diagExtractDir = recoveryResolveWizardExtractDir($authHash);
-    ?>
-    <?php
         recoveryRenderAlert(
             'info',
             '<strong>Nächster Schritt:</strong> Auf dem Plan-Schritt wählen Sie die Reparatur-Maßnahmen '
@@ -850,9 +814,6 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
         <?php recoveryRenderFormModeHiddenFields(RECOVERY_MODE_RECOVERY_WIZARD, $authHash); ?>
         <input type="hidden" name="wizard_phase" value="plan">
         <input type="hidden" name="wizard_to_plan" value="1">
-        <?php if ($diagExtractDir): ?>
-        <input type="hidden" name="extract_dir" value="<?= \htmlspecialchars($diagExtractDir) ?>">
-        <?php endif; ?>
     </form>
     <div class="formSubmit">
         <button type="submit" form="recoveryDiagToPlanForm" class="button buttonPrimary">Plan &amp; Auswahl anzeigen</button>

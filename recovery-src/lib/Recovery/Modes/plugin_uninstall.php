@@ -11,12 +11,9 @@ if ($mode === RECOVERY_MODE_PLUGIN_UNINSTALL) {
 
     $uninstallModeUrl = recoveryBuildModeUrl(RECOVERY_MODE_PLUGIN_UNINSTALL, $authHash);
     $uninstallStep = recoveryResolveUninstallStep();
-    $showEntryForms = recoveryUninstallShouldShowInputForm($authHash);
+    $showEntryForms = recoveryUninstallShouldShowInputForm();
 
     if ($showEntryForms) {
-        $pkgCtxPrefill = recoveryLoadPackageContext($authHash);
-        $prefillPackageId = \trim((string) ($_GET['package_identifier'] ?? ($pkgCtxPrefill['packageIdentifier'] ?? '')));
-        $dbPackages = recoveryFindUninstallDbPackages($db);
 ?>
     <?php recoveryRenderWizardPhaseSteps(0, ['Analyse & Auswahl', 'Backup', 'Ausführen']); ?>
     <?php recoveryRenderBrokenApplicationsAlert($db, WCF_N, $authHash, true); ?>
@@ -27,75 +24,6 @@ if ($mode === RECOVERY_MODE_PLUGIN_UNINSTALL) {
             'trash-can'
         );
     ?>
-
-    <?php if ($dbPackages !== []): ?>
-    <?php if (recoveryUsesNativeAcpUi()): ?>
-    <section class="section">
-        <header class="sectionHeader">
-            <h2 class="sectionTitle">In der Datenbank gefundene Pakete (<?= \count($dbPackages) ?>)</h2>
-        </header>
-        <table class="table tableList">
-            <thead>
-                <tr>
-                    <th>Paket</th>
-                    <th>Name</th>
-                    <th class="columnActions">Aktion</th>
-                </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($dbPackages as $dbPkg): ?>
-                <tr>
-                    <td><code><?= \htmlspecialchars($dbPkg['package']) ?></code></td>
-                    <td><?= \htmlspecialchars($dbPkg['packageName'] !== '' ? $dbPkg['packageName'] : '—') ?></td>
-                    <td class="columnActions">
-                        <a href="<?= \htmlspecialchars(recoveryBuildModeUrl(RECOVERY_MODE_PLUGIN_UNINSTALL, $authHash, ['package_identifier' => $dbPkg['package']])) ?>" class="button buttonSmall buttonPrimary">Deinstallation starten</a>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
-    </section>
-    <?php else: ?>
-    <details class="recovery-panel recovery-panel--mb" open>
-        <summary><?= recoveryFaIcon(16, 'database') ?> In der Datenbank gefundene Pakete (<?= \count($dbPackages) ?>)</summary>
-        <div class="recovery-panel__body">
-            <ul class="recovery-uninstall-pkg-list">
-            <?php foreach ($dbPackages as $dbPkg): ?>
-                <li class="recovery-uninstall-pkg-list__item">
-                    <div>
-                        <strong><code><?= \htmlspecialchars($dbPkg['package']) ?></code></strong>
-                        <?php if ($dbPkg['packageName'] !== ''): ?>
-                        — <?= \htmlspecialchars($dbPkg['packageName']) ?>
-                        <?php endif; ?>
-                        <span class="recovery-muted-inline">(ID <?= (int) $dbPkg['packageID'] ?>)</span>
-                    </div>
-                    <a href="<?= \htmlspecialchars(recoveryBuildModeUrl(RECOVERY_MODE_PLUGIN_UNINSTALL, $authHash, ['package_identifier' => $dbPkg['package']])) ?>" class="button buttonSmall buttonPrimary">
-                        <?= recoveryFaIcon(16, 'play') ?> Deinstallation starten
-                    </a>
-                </li>
-            <?php endforeach; ?>
-            </ul>
-        </div>
-    </details>
-    <?php endif; ?>
-    <?php endif; ?>
-
-    <?php if ($prefillPackageId !== ''): ?>
-    <?php
-        recoveryRenderAlert(
-            'info',
-            'Paket <code>' . \htmlspecialchars($prefillPackageId, ENT_QUOTES, 'UTF-8') . '</code>'
-            . (!empty($pkgCtxPrefill['extractDir']) ? ' — Archiv in Session, kein erneuter Upload nötig.' : '.'),
-            'Aus Recovery-Wizard',
-            true
-        );
-    ?>
-    <div class="formSubmit recovery-formSubmit--center recovery-formSubmit--tight">
-        <a href="<?= \htmlspecialchars(recoveryBuildModeUrl(RECOVERY_MODE_PLUGIN_UNINSTALL, $authHash, ['package_identifier' => $prefillPackageId])) ?>" class="button buttonPrimary">
-            <?= recoveryFaIcon(16, 'magnifying-glass') ?> <?= \htmlspecialchars($prefillPackageId) ?> analysieren
-        </a>
-    </div>
-    <?php endif; ?>
 
     <?php if (recoveryUsesNativeAcpUi()): ?>
     <section class="section">
@@ -108,7 +36,7 @@ if ($mode === RECOVERY_MODE_PLUGIN_UNINSTALL) {
             <dl>
                 <dt><label for="uninstall_package_identifier">Package-Identifier</label></dt>
                 <dd>
-                    <input type="text" class="long" id="uninstall_package_identifier" name="package_identifier" value="<?= \htmlspecialchars($prefillPackageId) ?>" placeholder="z.B. de.example.my-plugin" autocomplete="off">
+                    <input type="text" class="long" id="uninstall_package_identifier" name="package_identifier" placeholder="z.B. de.example.my-plugin" autocomplete="off">
                 </dd>
             </dl>
             <div class="formSubmit">
@@ -138,7 +66,7 @@ if ($mode === RECOVERY_MODE_PLUGIN_UNINSTALL) {
                 <?php recoveryRenderFormModeHiddenFields(RECOVERY_MODE_PLUGIN_UNINSTALL, $authHash); ?>
                 <div class="form-group">
                     <label for="uninstall_package_identifier">Package-Identifier</label>
-                    <input type="text" id="uninstall_package_identifier" name="package_identifier" value="<?= \htmlspecialchars($prefillPackageId) ?>" placeholder="z.B. de.example.my-plugin" autocomplete="off">
+                    <input type="text" id="uninstall_package_identifier" name="package_identifier" placeholder="z.B. de.example.my-plugin" autocomplete="off">
                 </div>
                 <div class="formSubmit recovery-formSubmit--center">
                     <button type="submit" class="button buttonPrimary"><fa-icon size="16" name="magnifying-glass" solid></fa-icon> Analysieren</button>
