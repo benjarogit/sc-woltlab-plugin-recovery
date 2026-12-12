@@ -798,14 +798,25 @@ function recoveryRenderWizardCompletionAlert(
     string $packageLabel = '',
     string $scopeApp = '',
     int $executedStepCount = 0,
-    ?string $firstStillConstant = null
+    ?string $firstStillConstant = null,
+    bool $fileWarning = false
 ): void {
-    if ($context === 'run') {
-        if ($dryRun) {
-            $type = 'warning';
-            $title = 'Dry-Run abgeschlossen';
-            $body = 'Es wurden keine Änderungen am Server vorgenommen.';
-        } elseif ($hasPostStill) {
+    if ($dryRun) {
+        $type = 'warning';
+        $title = 'Dry-Run abgeschlossen';
+        $body = 'Es wurden keine Änderungen am Server vorgenommen.';
+        if ($fileWarning) {
+            $body .= ' Die Dateiauswahl ist unvollständig oder konnte nicht geprüft werden.';
+        }
+    } elseif ($fileWarning) {
+        $type = 'warning';
+        $title = 'Dateireparatur unvollständig oder nicht bestätigt';
+        $body = 'Prüfen Sie die kopierten Dateien und das Protokoll.';
+        if ($hasPostStill) {
+            $body .= ' Im WoltLab-Log erscheinen weiterhin fehlende Konstanten.';
+        }
+    } elseif ($context === 'run') {
+        if ($hasPostStill) {
             $type = 'warning';
             $title = 'Ausführung beendet';
             $body = 'Die gewählten Schritte wurden ausgeführt; im WoltLab-Log erscheinen weiterhin fehlende Konstanten.';

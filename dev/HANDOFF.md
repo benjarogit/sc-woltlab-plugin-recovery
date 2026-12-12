@@ -1,5 +1,11 @@
 # Übergabe: Plugin Recovery
 
+## Teilreparaturen im Assistenten – 12. Dezember 2026
+
+[Issue #7](https://github.com/benjarogit/sc-woltlab-plugin-recovery/issues/7) ergänzt #6. Auf 4b211f5 meldete der Dateischritt bei einer von drei Klassen und kopiertem Bootstrap Erfolg. Der Assistent trennt nun verfügbare und kopierte Klassen vom Bootstrap. Ein unvollständiges Ergebnis warnt auch bei unauffälligem Konstantenprotokoll. Die Dateiauswahl bleibt unverändert.
+
+Der Offline-Test in tests/test_file_pip_repair.py deckt Vorschau, Teilerfolg, allein kopierten Bootstrap, vollständige Kopie, gescheiterte Bootstrap-Kopie und fehlendes Archiv ab. Offen bleiben die Browserprüfung des gesamten Assistenten und die Wiederherstellung nach einer unterbrochenen Aktualisierung einschließlich Datenbank. PR #5 baut auf #2 auf.
+
 ## Dateivorschau im Assistenten – 12. Dezember 2026
 
 [Issue #6](https://github.com/benjarogit/sc-woltlab-plugin-recovery/issues/6) wurde auf `d5e4399` mit einem neutralen Testpaket reproduziert. Die Vorschau kündigte eine im Archiv fehlende Klasse an und verschwieg die Synchronisierung des Paket-Bootstraps. Vorschau und Ausführung verwenden jetzt dieselbe Quellprüfung. Der direkte Reparaturaufruf behält sein bisheriges Verhalten.

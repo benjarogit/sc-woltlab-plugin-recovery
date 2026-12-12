@@ -101,6 +101,8 @@ Cleans orphaned `wcf_package_installation_queue` and `wcf_application` entries.
 
 Upload the package archive. In the development version, the wizard’s file preview checks the selected classes against the declared file archives. It reports missing source files and lists the package bootstrap when it will be synchronized. The preview leaves installed files unchanged. Review the selection and back up the affected files before proceeding. The repair can overwrite existing files.
 
+The summary lists classes and the package bootstrap separately. A missing requested class or a failed copy triggers a warning that stays visible through the final summary. The preview checks source files. Only the actual copy confirms that the destination is writable.
+
 ---
 
 ## Security

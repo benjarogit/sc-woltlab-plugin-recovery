@@ -8306,6 +8306,7 @@ function recoveryGuessApplicationFromPackageIdentifier(string $packageIdentifier
  *
  * @param array{package: string, roots: array<string, string>} $payload
  * @param list<string> $missingClasses
+ * @param array{detail: string, complete: bool}|null $fileStep
  * @return list<string> relative Pfade der kopierten Dateien
  */
 function recoveryRepairMissingPluginFilesFromPayload(
@@ -8313,9 +8314,12 @@ function recoveryRepairMissingPluginFilesFromPayload(
     array $payload,
     array $missingClasses,
     array &$log,
-    bool $dryRun = false
+    bool $dryRun = false,
+    ?array &$fileStep = null
 ): array {
     $copied = [];
+    $matched = 0;
+    $bootstrap = null;
     $wcfRoot = \rtrim($wcfDir, '/\\') . \DIRECTORY_SEPARATOR;
     $roots = $payload['roots'];
 
@@ -8345,6 +8349,7 @@ function recoveryRepairMissingPluginFilesFromPayload(
         }
 
         if ($dryRun) {
+            ++$matched;
             $log[] = '[DRY-RUN] [Dateien] WÜRDE kopieren: ' . $class;
 
             continue;
@@ -8358,6 +8363,7 @@ function recoveryRepairMissingPluginFilesFromPayload(
         }
 
         if (@\copy($src, $dest)) {
+            ++$matched;
             $copied[] = $rel;
             $log[] = 'Kopiert: ' . $map['application'] . '/' . $rel;
         } else {
@@ -8371,21 +8377,33 @@ function recoveryRepairMissingPluginFilesFromPayload(
         $srcBootstrap = \rtrim($roots['wcf'], '/\\') . '/lib/bootstrap/' . $bootstrapName;
         $destBootstrap = $wcfRoot . 'lib/bootstrap/' . $bootstrapName;
         if (\is_file($srcBootstrap)) {
-            if ($dryRun) {
-                $log[] = '[DRY-RUN] [Dateien] WÜRDE synchronisieren: lib/bootstrap/' . $bootstrapName;
-
-                return $copied;
-            }
-
             $bootstrapDir = \dirname($destBootstrap);
-            if (!\is_dir($bootstrapDir) && !@\mkdir($bootstrapDir, 0755, true)) {
+            if ($dryRun) {
+                $bootstrap = true;
+                $log[] = '[DRY-RUN] [Dateien] WÜRDE synchronisieren: lib/bootstrap/' . $bootstrapName;
+            } elseif (!\is_dir($bootstrapDir) && !@\mkdir($bootstrapDir, 0755, true)) {
+                $bootstrap = false;
                 $log[] = 'lib/bootstrap/ nicht anlegbar.';
             } elseif (@\copy($srcBootstrap, $destBootstrap)) {
+                $bootstrap = true;
                 $copied[] = 'lib/bootstrap/' . $bootstrapName;
                 $log[] = 'Bootstrap synchronisiert: lib/bootstrap/' . $bootstrapName;
+            } else {
+                $bootstrap = false;
+                $log[] = 'Bootstrap nicht kopiert: lib/bootstrap/' . $bootstrapName;
             }
         }
     }
+
+    $requested = \count($missingClasses);
+    $detail = $matched . ' von ' . $requested . ($dryRun ? ' Klassen im Archiv.' : ' Klassen kopiert.');
+    if ($bootstrap !== null) {
+        $detail .= $dryRun ? ' Bootstrap im Archiv.' : ($bootstrap ? ' Bootstrap kopiert.' : ' Bootstrap nicht kopiert.');
+    }
+    $fileStep = [
+        'detail' => $detail,
+        'complete' => $matched === $requested && $bootstrap !== false && ($requested > 0 || $bootstrap === true),
+    ];
 
     return $copied;
 }
@@ -8973,7 +8991,7 @@ function recoveryBuildWizardDoneLastRunSummaryRows(array $lastRun): array
         ],
         [
             'label' => 'Kopierte Dateien',
-            'hint' => 'Dateien aus dem Paket ins WCF-Verzeichnis übernommen.',
+            'hint' => $lastRun['fileStep']['detail'] ?? 'Dateien aus dem Paket ins WCF-Verzeichnis übernommen.',
             'value' => (string) \count($lastRun['copiedFiles'] ?? []),
         ],
         [
@@ -9022,9 +9040,11 @@ function recoveryBuildWizardRunMetricRows(array $result): array
     return [
         [
             'label' => 'Kopierte Dateien',
-            'hint' => $copied > 0 ? 'Aus Paket-Archiv wiederhergestellt' : 'Schritt nicht aktiv oder nichts zu kopieren',
+            'hint' => $result['fileStep']['detail'] ?? 'Keine Angaben zum Dateischritt',
             'value' => (string) $copied,
-            'badge' => $copied > 0 ? 'badgeGreen' : '',
+            'badge' => isset($result['fileStep'])
+                ? (!empty($result['fileStep']['complete']) && empty($result['dryRun']) ? 'badgeGreen' : 'badgeYellow')
+                : '',
         ],
         [
             'label' => 'Bootstrap angepasst',
@@ -9276,7 +9296,6 @@ function recoveryBuildWizardRunInterpretation(array $result, array $plan): array
     }
 
     $lines = [];
-    $copied = \count($result['copiedFiles'] ?? []);
     $bootstrap = \count($result['bootstrapNeutralized'] ?? []);
     $dbEv = (int) ($result['dbEventListenersDeleted'] ?? 0);
     $cache = (int) ($result['cacheDeleted'] ?? 0);
@@ -9293,10 +9312,8 @@ function recoveryBuildWizardRunInterpretation(array $result, array $plan): array
         $lines[] = 'DB: ' . $dbEv . ' Event-Listener gelöscht — Dashboard-Listener aus der Datenbank entfernt.';
     }
 
-    if (!empty($plan['files']) && $copied === 0) {
-        $lines[] = 'Dateien: Nichts kopiert — Paket-Archiv fehlt in der Session oder Klassen nicht im Archiv gefunden.';
-    } elseif ($copied > 0) {
-        $lines[] = 'Dateien: ' . $copied . ' Datei(en) wiederhergestellt.';
+    if (!empty($plan['files'])) {
+        $lines[] = 'Dateien: ' . ($result['fileStep']['detail'] ?? 'Ergebnis unbekannt.');
     }
 
     if ($cache > 0) {
@@ -9424,6 +9441,7 @@ function recoveryResolveWizardExtractDir(string $authHash): ?string
  * @param array{orphans?: bool, files?: bool, neutralizeBootstrap?: bool, dbEventListeners?: bool, cache?: bool, extractDir?: string|null, classes?: list<string>, scopeApplication?: string|null, dryRun?: bool} $plan
  * @return array{
  *   copiedFiles: list<string>,
+ *   fileStep: array{detail: string, complete: bool}|null,
  *   cacheDeleted: int,
  *   bootstrapNeutralized: list<string>,
  *   dbEventListenersDeleted: int,
@@ -9443,6 +9461,9 @@ function recoveryWizardExecutePlan(
     $dryRun = !empty($plan['dryRun']);
     $pfx = $dryRun ? '[DRY-RUN] ' : '';
     $copiedFiles = [];
+    $fileStep = !empty($plan['files'])
+        ? ['complete' => false, 'detail' => 'Paketarchiv fehlt oder konnte nicht gelesen werden.']
+        : null;
     $cacheDeleted = 0;
     $bootstrapNeutralized = [];
     $dbEventListenersDeleted = 0;
@@ -9508,7 +9529,8 @@ function recoveryWizardExecutePlan(
                     $payload,
                     $classes,
                     $log,
-                    $dryRun
+                    $dryRun,
+                    $fileStep
                 );
             }
         }
@@ -9579,6 +9601,7 @@ function recoveryWizardExecutePlan(
 
     return [
         'copiedFiles' => $copiedFiles,
+        'fileStep' => $fileStep,
         'cacheDeleted' => $cacheDeleted,
         'bootstrapNeutralized' => $bootstrapNeutralized,
         'dbEventListenersDeleted' => $dbEventListenersDeleted,
@@ -9794,7 +9817,6 @@ function recoveryParseWizardRunLogInsights(array $execLog): array
 function recoveryBuildWizardRunStepRows(array $result, array $plan): array
 {
     $dryRun = !empty($result['dryRun']) || !empty($plan['dryRun']);
-    $copied = \count($result['copiedFiles'] ?? []);
     $bootstrap = \count($result['bootstrapNeutralized'] ?? []);
     $dbEv = (int) ($result['dbEventListenersDeleted'] ?? 0);
     $cache = (int) ($result['cacheDeleted'] ?? 0);
@@ -9846,8 +9868,8 @@ function recoveryBuildWizardRunStepRows(array $result, array $plan): array
             !empty($plan['files']),
             'Plugin-Dateien wiederherstellen',
             'file-arrow-up',
-            $copied > 0 ? $copied . ' Datei(en) aus Paket-Archiv kopiert' : 'Keine Dateien kopiert (Archiv fehlt oder Klassen nicht gefunden)',
-            $copied > 0 ? 'ok' : 'warn'
+            $result['fileStep']['detail'] ?? 'Ergebnis unbekannt.',
+            !empty($result['fileStep']['complete']) ? 'ok' : 'warn'
         ),
         $row(
             !empty($plan['neutralizeBootstrap']),
@@ -9952,7 +9974,8 @@ function recoveryRenderWizardRunSummary(
         false,
         $packageLabel,
         $scopeApp,
-        $executedCount
+        $executedCount,
+        fileWarning: !empty($plan['files']) && empty($result['fileStep']['complete'])
     );
 
     recoveryRenderWizardSummaryTable(

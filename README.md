@@ -101,6 +101,8 @@ Bereinigt verwaiste `wcf_package_installation_queue`- und `wcf_application`-Eint
 
 Laden Sie das Paketarchiv hoch. In der Entwicklungsversion prüft die Dateivorschau des Assistenten die ausgewählten Klassen in den deklarierten Dateiarchiven. Sie zeigt fehlende Quelldateien an und nennt auch den Paket-Bootstrap, wenn dieser synchronisiert wird. Die Vorschau verändert keine Dateien der Installation. Prüfen Sie vor der Ausführung die Auswahl und sichern Sie die betroffenen Dateien. Die Ausführung kann vorhandene Dateien überschreiben.
 
+Die Übersicht zählt Klassen und den Paket-Bootstrap getrennt. Fehlt eine angeforderte Klasse oder scheitert eine Kopie, bleibt die Warnung bis zur Zusammenfassung sichtbar. Die Vorschau prüft die Quelldateien. Ob das Ziel beschreibbar ist, zeigt erst die Ausführung.
+
 ---
 
 ## Sicherheit

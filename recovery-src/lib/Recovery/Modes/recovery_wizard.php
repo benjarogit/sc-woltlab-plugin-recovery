@@ -111,7 +111,8 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
             'flag-checkered'
         );
         $postStillDone = \is_array($lastRun['postCheck'] ?? null) ? ($lastRun['postCheck']['stillPresent'] ?? []) : [];
-        $wizardSuccess = $lastRun !== [] && $postStillDone === [] && empty($lastRun['dryRun']);
+        $fileWarning = !empty($lastPlan['files']) && empty($lastRun['fileStep']['complete']);
+        $wizardSuccess = !$fileWarning && $lastRun !== [] && $postStillDone === [] && empty($lastRun['dryRun']);
         $doneScope = isset($state['scopeApplication']) ? (string) $state['scopeApplication'] : null;
         $rebuildFlash = isset($_GET['rebuilt']) ? recoverySessionPullFlash($authHash, 'display_rebuild') : null;
     ?>
@@ -139,7 +140,8 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
             '',
             '',
             0,
-            $postStillDone !== [] ? (string) ($postStillDone[0] ?? '') : null
+            $postStillDone !== [] ? (string) ($postStillDone[0] ?? '') : null,
+            $fileWarning
         );
         if ($postStillDone !== []) {
             recoveryRenderWizardPostCheckActions($authHash, $wizardUrl, $doneScope !== '' ? $doneScope : null);
