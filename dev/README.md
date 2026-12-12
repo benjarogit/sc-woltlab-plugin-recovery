@@ -32,6 +32,8 @@ Ohne Argument leitet der Build die bereits vorhandene Paketversion aus `recovery
 
 Der Build verändert keine Quellen, erzeugt keine Git-Commits und benötigt keine SWPM-Installation. PHP-Syntaxgate und Regressionen sind getrennte Prüfungen. Fehlendes PHP führt zum Fehlerstatus BLOCKED, nicht zu einem übersprungenen PASS. `tests/test_standalone.py` baut in einer isolierten Quellkopie ohne Nachbarprojekte und prüft unter anderem Versionserhalt, Archiv-/Stub-Reproduzierbarkeit und Integrität, keine Git-/GitHub-Aufrufe im Publisher-Standardpfad, veränderte Artefakte/Quellen, ungültige Versionen, Secret-/Ausgabeschutz, fehlendes PHP und synthetisches Deployment.
 
+GitHub Actions führt dieselben Syntax- und Regressionstests für Branch-Pushes und Pull Requests aus. PHP 8.1 prüft die historische Mindestanforderung, PHP 8.6 den aktuellen SHR1NKR-Teststand. Die Offline-Prüfung arbeitet mit Testdateien. Die Wiederherstellung in WSC Lokal hat eine eigene Abnahme.
+
 ## Veröffentlichung bleibt ein eigener beauftragter Schritt
 
 Nur nach separater Veröffentlichungsfreigabe:

@@ -65,7 +65,7 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
             'cache' => !empty($_POST['do_cache']),
             'restoreOptionsInc' => !empty($_POST['do_restore_options_inc']),
             'optionConstantFallbacks' => !empty($_POST['do_option_constants']),
-            'disableApplication' => !empty($_POST['do_disable_application']),
+            'disableApplication' => !empty($wizardState['isApplication']) && !empty($_POST['do_disable_application']),
             'extractDir' => recoveryResolveWizardExtractDir($authHash),
             'scopeApplication' => $scopeForRun !== '' ? $scopeForRun : null,
             'dryRun' => !empty($_POST['wizard_dry_run']),
@@ -306,7 +306,7 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
                         <span><strong>5b. Option-Konstanten-Fallback</strong></span>
                     </label>
                 </li>
-                <?php if ($scopeApp !== null): ?>
+                <?php if ($scopeApp !== null && !empty($state['isApplication'])): ?>
                 <li class="listViewItem">
                     <label class="listViewItem__head">
                         <input type="checkbox" class="recovery-plan-chk" name="do_disable_application" value="1" <?= !empty($suggest['disableApplication']) ? 'checked' : '' ?>>
@@ -521,19 +521,26 @@ if ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
                     $wizardUploadError = (string) ($upload['error'] ?? 'Upload fehlgeschlagen.');
                     $phase = 'package';
                 } elseif (!empty($upload['extractDir'])) {
-                    recoveryStorePackageContext($authHash, (string) $upload['packageIdentifier'], $upload['extractDir']);
                     $meta = recoveryParsePackageMetaFromExtractDir((string) $upload['extractDir']);
-                    $packageLabel = (string) ($meta['package'] ?? $upload['packageIdentifier'] ?? '');
-                    $scopeApp = (string) ($meta['applicationDirectory'] ?? '');
-                    recoveryWizardSaveState($authHash, [
-                        'extractDir' => (string) $upload['extractDir'],
-                        'packageLabel' => $packageLabel,
-                    ]);
+                    if ($meta === null || $meta['package'] !== $upload['packageIdentifier']) {
+                        $wizardUploadError = 'Das Anwendungsziel ist nicht eindeutig. Bitte prüfen Sie das Paketarchiv.';
+                        $phase = 'package';
+                    } else {
+                        $packageLabel = $meta['package'];
+                        $scopeApp = $meta['applicationDirectory'];
+                        recoveryStorePackageContext($authHash, $packageLabel, $upload['extractDir']);
+                        recoveryWizardSaveState($authHash, [
+                            'extractDir' => (string) $upload['extractDir'],
+                            'packageLabel' => $packageLabel,
+                            'isApplication' => $meta['isApplication'],
+                        ]);
+                    }
                 }
             } elseif (!empty($_POST['package_identifier'])) {
                 $packageLabel = \trim((string) $_POST['package_identifier']);
                 if (\preg_match(RECOVERY_PACKAGE_ID_PATTERN, $packageLabel)) {
                     recoveryStorePackageContext($authHash, $packageLabel, null);
+                    recoveryWizardSaveState($authHash, ['extractDir' => null, 'isApplication' => false]);
                     $scopeApp = recoveryGuessApplicationFromPackageIdentifier($packageLabel);
                 } else {
                     $wizardUploadError = 'Ungültige Paket-ID.';

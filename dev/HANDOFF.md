@@ -1,5 +1,21 @@
 # Übergabe: Plugin Recovery
 
+## Archivwahl im Assistenten
+
+Im Entwicklungsstand fehlte die vom Assistenten aufgerufene Funktion für die Paketmetadaten. Die Funktion verwendet jetzt den gemeinsamen XML-Parser. Eine neue Offline-Regression prüft fehlende Metadaten, das deklarierte Anwendungsverzeichnis und das Paketkürzel als Ersatz bei fehlender Angabe. Zusatzpakete verwenden das eindeutige Anwendungsziel der Datei-Anweisungen oder WCF. Mehrere verschiedene Anwendungsziele stoppen die Auswahl. Die Option zum Überspringen eines Anwendungs-Bootstraps setzt eine im Archiv ausgewiesene Anwendung voraus. Der Assistent wurde dabei nicht auf einer laufenden Website ausgeführt.
+
+## GitHub-Prüfung für Recovery
+
+Der Datei-PIP-Fix aus PR #2 erhält eine GitHub-Prüfung auf PHP 8.1 und 8.6. Sie verwendet die bestehenden Syntax- und Offline-Regressionsprüfungen einschließlich des Assistenten mit synthetischen Testdateien. Ergebnisse für den jeweiligen Commit stehen in den Checks des PRs. Die Wiederherstellung nach einem Updateabbruch bleibt ein eigener Live-Nachweis in WSC Lokal. [Recovery-PR #2](https://github.com/benjarogit/sc-woltlab-plugin-recovery/pull/2)
+
+## Datei-PIPs aus dem WoltLab-Manifest für den Reparaturassistenten
+
+PR #1 ist im Remote-Branch `master` als `2ac2d6c` zusammengeführt. Sein Git-Baum stimmt mit dem früheren Offline-Prüfstand `b24cf17` überein. Das veröffentlichte Release `v2.7.48` ist separat zu betrachten.
+
+Der Paketparser liest die Installationsanweisungen im WoltLab-Namensraum und verwendet deklarierte Archivnamen aus dem Inhalt des Datei-PIPs. Ohne Dateinamen gilt wie im Core `files.tar`. Ohne Zielangabe gilt für Nicht-Apps WCF und für Apps deren Paketkürzel. Derselbe Archivname kann in mehreren Zielanweisungen vorkommen. Der Dateischritt entpackt deklarierte Archive getrennt nach Ziel. Der Pfadattribut-Fallback bleibt für ältere Deskriptoren verfügbar.
+
+Der neue Offline-Regressionstest führte Vorschau und Dateischritt mit einem neutralen Paket aus. Der alte Parser scheiterte erwartungsgemäß an der Auswahl der deklarierten Nutzlast. Mit der Korrektur bestanden alle 15 Tests und die PHP-Syntaxprüfung. Auf PHP 8.6.0 lieferte derselbe Dateischritt drei Datei-Prüfsummen aus dem exakten SHR1NKR-Basisarchiv. Die Vorschau ließ die simulierte Site unverändert. Der private Nachweis `goal-recovery-declared-file-wizard-run2-20261211.json` hat die SHA-256 `e76d9babde6d003866608fd07ba8395bd9e25c8c2240a6f6f356ce8a21b1e585`. Paketregistrierung, Prüfdaten und Wiederanlauf nach einem echten Updateabbruch stehen in WSC Lokal noch aus. [Quellen-PR #1](https://github.com/benjarogit/sc-woltlab-plugin-recovery/pull/1)
+
 ## Auslagerung gesichert und SWPM-Kopie abgelöst – 22. November 2026
 
 Der geprüfte Quellenstand `6488cc7544d252b4b8d394750d8c040b418a7b10` ist auf `codex/source-extraction-20261122` normal gepusht: [Recovery-Draft-PR1](https://github.com/benjarogit/sc-woltlab-plugin-recovery/pull/1). Originaler Master und importierte Quellenhistorie bleiben erhalten. Anschließend wurde die alte SWPM-Quellenkopie einschließlich ignorierter lokaler Buildausgaben reversibel in einen privaten Workspace-Checkpoint verschoben. Alle53 ursprünglichen Dateien wurden vorher und nachher hashgeprüft.
