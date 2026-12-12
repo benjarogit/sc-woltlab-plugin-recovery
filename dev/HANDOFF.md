@@ -1,5 +1,11 @@
 # Übergabe: Plugin Recovery
 
+## Einzelauswahl der Dateireparatur – 12. Dezember 2026
+
+[Issue #9](https://github.com/benjarogit/sc-woltlab-plugin-recovery/issues/9) baut auf PR #8 auf. Vorher löste eine leere Auswahl Reparaturschritte aus. Der Einzelmodus vergleicht jetzt auch vorhandene Klassen mit dem Dateiprotokoll des passenden Pakets. Abweichende Dateien benötigen eine bewusste Auswahl. Paket, Pfad und beide Dateistände werden beim Bestätigen erneut geprüft. Die Nachprüfung hat den automatischen Eingriff in die Optionsdatei aufgedeckt. Er entfällt im Einzelmodus. Der Test prüft die verbleibenden Folgeschritte.
+
+Syntaxprüfung, 29 lokale Tests einschließlich simulierter Kopierfehler und temporärer Prüfbuild 2.7.48 erfolgreich. Im isolierten Dateivergleich auf PHP 8.6.0 wurde genau eine von 154 Dateien geändert und ihr ursprünglicher Hash wiederhergestellt. Das belegt keine vollständige Wiederherstellung von Datenbank, Paketstatus oder Warteschlange. Offen bleiben der isolierte Live-Versuch, CI und PR-Freigabe. Keine Veröffentlichung.
+
 ## Optionsquelle im Assistenten – 12. Dezember 2026
 
 [Issue #3](https://github.com/benjarogit/sc-woltlab-plugin-recovery/issues/3) aufbauend auf PR #5 und #2. Schritt 5a ist abwählbar und standardmäßig aus. Vor der Korrektur meldete die Vorschau eine Zusammenführung. Jetzt bleiben Vorschau, identische Abschnitte und tatsächlicher Dateiersatz getrennt. Nur eine eindeutige Quelle im Paketstamm, im deklarierten Core-Dateiarchiv oder bei alten Verzeichnissen ohne Deskriptor unter `files/` kommt infrage. Die Auswahl durchsucht keine anderen Anwendungen.

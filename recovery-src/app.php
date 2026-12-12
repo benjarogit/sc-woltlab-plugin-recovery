@@ -8385,6 +8385,76 @@ function recoveryGuessApplicationFromPackageIdentifier(string $packageIdentifier
 }
 
 /**
+ * Match missing bootstrap references and existing, package-owned classes.
+ * Recompute on confirmation so a stale selection cannot overwrite a newer file.
+ *
+ * @return array<string,array{path:string,class:?string,missing:bool}>
+ */
+function recoveryFileRepairChoices(string $wcfDir, array $payload, array $missing, array $loggedPaths): array
+{
+    $package = $payload['package'];
+    $site = \realpath($wcfDir);
+    if ($site === false || !\preg_match('/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)+$/D', $package)
+        || \strtolower($package) === 'com.woltlab.wcf') {
+        return [];
+    }
+    $candidates = [];
+    foreach ($missing as $class) {
+        $map = recoveryClassNameToLibRelativePath($class);
+        if ($map !== null) {
+            $candidates[$map['application'] . '/' . $map['relative']] = $class;
+        }
+    }
+    $owned = \array_fill_keys($loggedPaths, true);
+    foreach ($loggedPaths as $path) {
+        if (!\preg_match('~^([a-z][a-z0-9_]*)/lib/(.+)\.class\.php$~D', $path, $parts)) {
+            continue;
+        }
+        $class = $parts[1] . '\\' . \str_replace('/', '\\', $parts[2]);
+        $map = recoveryClassNameToLibRelativePath($class);
+        if ($map !== null && $map['application'] . '/' . $map['relative'] === $path) {
+            $candidates[$path] = $class;
+        }
+    }
+    $candidates['wcf/lib/bootstrap/' . $package . '.php'] = null;
+    $choices = [];
+    foreach ($candidates as $path => $class) {
+        [$app, $relative] = \explode('/', $path, 2);
+        if (!isset($payload['roots'][$app])) {
+            continue;
+        }
+        $source = \rtrim($payload['roots'][$app], '/\\') . '/' . $relative;
+        $target = $site . '/' . ($app === 'wcf' ? '' : $app . '/') . $relative;
+        if (!\is_file($source) || \is_link($source) || \is_link($target)) {
+            continue;
+        }
+        $exists = \file_exists($target);
+        if ($exists && (!\is_file($target) || ($class !== null && !isset($owned[$path])))) {
+            continue;
+        }
+        if (!$exists && $class !== null && !\in_array($class, $missing, true)) {
+            continue;
+        }
+        $ancestor = $target;
+        while (!\file_exists($ancestor) && !\is_link($ancestor)) {
+            $ancestor = \dirname($ancestor);
+        }
+        if (\realpath($ancestor) !== \str_replace('/', \DIRECTORY_SEPARATOR, $ancestor)) {
+            continue;
+        }
+        $new = @\hash_file('sha256', $source);
+        $old = $exists ? @\hash_file('sha256', $target) : 'missing';
+        if ($new === false || $old === false || $new === $old) {
+            continue;
+        }
+        $id = \hash('sha256', $package . "\0" . $path . "\0" . $old . "\0" . $new);
+        $choices[$id] = ['path' => $path, 'class' => $class, 'missing' => !$exists];
+    }
+
+    return $choices;
+}
+
+/**
  * Kopiert fehlende Klassen + Bootstrap aus Paket-Payload ins Installationsverzeichnis.
  *
  * @param array{package: string, roots: array<string, string>} $payload
@@ -8398,7 +8468,8 @@ function recoveryRepairMissingPluginFilesFromPayload(
     array $missingClasses,
     array &$log,
     bool $dryRun = false,
-    ?array &$fileStep = null
+    ?array &$fileStep = null,
+    bool $syncBootstrap = true
 ): array {
     $copied = [];
     $matched = 0;
@@ -8455,7 +8526,7 @@ function recoveryRepairMissingPluginFilesFromPayload(
     }
 
     $packageId = (string) ($payload['package'] ?? '');
-    if ($packageId !== '' && isset($roots['wcf'])) {
+    if ($syncBootstrap && $packageId !== '' && isset($roots['wcf'])) {
         $bootstrapName = $packageId . '.php';
         $srcBootstrap = \rtrim($roots['wcf'], '/\\') . '/lib/bootstrap/' . $bootstrapName;
         $destBootstrap = $wcfRoot . 'lib/bootstrap/' . $bootstrapName;
