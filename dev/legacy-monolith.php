@@ -1686,7 +1686,7 @@ function recoveryPhpSingleQuotedDefineNameLiteral(string $name): string
 }
 
 /**
- * Erstes Segment OPTION_KONSTANTE → Kleinbuchstaben (z. B. SHRINKR_ACTIVE → shrinkr), nur bei Unterstrich.
+ * Erstes Segment OPTION_KONSTANTE → Kleinbuchstaben (z. B. DEMOAPP_ACTIVE → demoapp), nur bei Unterstrich.
  */
 function recoveryLeadingPrefixSegmentLowerFromConstant(string $constant): ?string
 {
@@ -1762,7 +1762,7 @@ function recoveryDiscoverPhpNamespacesInApplicationLibs(string $wcfRoot, int $ma
 }
 
 /**
- * Namespaces, deren Root-Segment (vor erstem \\) zum Konstanten-Präfix passt (shrinkr ↔ shrinkr\\system\\…).
+ * Namespaces, deren Root-Segment (vor erstem \\) zum Konstanten-Präfix passt (demoapp ↔ demoapp\\system\\…).
  *
  * @param list<string> $namespaces
  * @return list<string>
@@ -1781,7 +1781,7 @@ function recoveryNamespacesWhoseRootMatchesPrefix(array $namespaces, string $pre
 }
 
 /**
- * Namespace-Spiegelung nur für Plugin-artige Konstanten (z. B. SHRINKR_* → shrinkr\\…).
+ * Namespace-Spiegelung nur für Plugin-artige Konstanten (z. B. DEMOAPP_* → demoapp\\…).
  * {@see WCF_*} liefert Präfix „wcf“ — dann würden tausende {@see define()} ins gesamte Core-Namespace
  * geschrieben (Kapazität/Konflikte/Parse-Zeit). Dieselben Ausschlüsse wie bei gefährlichen Globals.
  */
@@ -2117,7 +2117,7 @@ function recoveryEnsureOptionConstantFallbacks(\wcf\system\database\Database $db
 
     $libNamespaces = recoveryDiscoverPhpNamespacesInApplicationLibs($wcfRoot, 550);
     $log[] = 'Option-Konstanten-Fallback: Namespace-Spiegelung — ' . \count($libNamespaces)
-        . ' PHP-Namespaces unter App-lib/ (Präfix-Match zur Konstante, z. B. shrinkr ↔ shrinkr\\\\…)';
+        . ' PHP-Namespaces unter App-lib/ (Präfix-Match zur Konstante, z. B. demoapp ↔ demoapp\\\\…)';
 
     /** @var array<string, true> $fqSeen */
     $fqSeen = [];
@@ -5350,7 +5350,7 @@ function recoveryRenderAcpRecoveredGuidance(array $result, string $acpUrl, strin
                         <a href="<?= \htmlspecialchars($uninstallUrl) ?>" style="color:#6EC2FF">Plugin entfernen</a> im Recovery Tool.</li>
                     <li><strong>Nein</strong> (nur WoltLab Core sichtbar) → Reste per
                         <a href="<?= \htmlspecialchars($uninstallUrl) ?>" style="color:#6EC2FF">Plugin entfernen</a>
-                        mit Paket-ID <code>de.sunnyc.wsc.shrinkr</code> bereinigen (DB + optional Ordner <code>shrinkr/</code>).</li>
+                        mit Paket-ID <code>com.example.demoapp</code> bereinigen (DB + optional Ordner <code>demoapp/</code>).</li>
                 </ul>
             </li>
             <li><strong>Nicht</strong> den Wizard nutzen, um fehlende Dateien wiederherzustellen — das wäre das Gegenteil einer Entfernung.</li>
@@ -5799,7 +5799,7 @@ function recoveryGetFilesystemCacheDirectoryList(string $wcfRoot): array
 
 /**
  * Löscht kompilierte Templates und Datei-Caches per Filesystem (ohne WCF/CacheHandler).
- * Inkl. Anwendungen im Installations-Stamm wie z.&nbsp;B. shrinkr/acp/templates/compiled.
+ * Inkl. Anwendungen im Installations-Stamm wie z.&nbsp;B. demoapp/acp/templates/compiled.
  */
 function clearCompiledTemplates(): int
 {
@@ -5915,7 +5915,7 @@ function recoveryExtractPackageInstructionTars(string $extractDir, array &$log):
 }
 
 /**
- * WoltLab-Klassenname → lib/…/*.class.php (erstes Segment = App, z. B. shrinkr).
+ * WoltLab-Klassenname → lib/…/*.class.php (erstes Segment = App, z. B. demoapp).
  *
  * @return array{application: string, relative: string}|null
  */
@@ -6413,7 +6413,7 @@ function recoveryFindMissingBootstrapClasses(string $wcfDir): array
 
 /**
  * @param list<string> $fqcnList
- * @return array<string, list<string>> App-Präfix (z. B. shrinkr) → Klassen
+ * @return array<string, list<string>> App-Präfix (z. B. demoapp) → Klassen
  */
 function recoveryGroupFqcnByApplicationPrefix(array $fqcnList): array
 {
@@ -6889,7 +6889,7 @@ function recoveryBuildWizardRecommendations(array $diag, ?string $packageLabel =
             'title' => '3. Bootstrap neutralisieren (ACP-Notfall)',
             'why' => $neutral . ' PSR-14-<code>EventHandler::register()</code>-Zeile(n) verweisen auf nicht ladbare Klassen '
                 . 'oder auf Klassen, die das WoltLab-Log als fehlend meldet '
-                . '(z.&nbsp;B. <code>BoxCollectingShrinkrDashboardListener</code>). '
+                . '(z.&nbsp;B. <code>BoxCollectingDemoAppDashboardListener</code>). '
                 . 'Diese werden in <code>lib/bootstrap/*.php</code> auskommentiert (Backup neben der Datei).',
             'recommended' => true,
             'required' => true,
@@ -8423,7 +8423,7 @@ if ($mode === RECOVERY_MODE_SELECTION) {
             <h2>Plugin gezielt entfernen</h2>
             <p>
                 Wie Deinstallieren im ACP, aber direkt über DB + optional Dateien — wenn das ACP wieder geht oder das
-                Paket in der Paketliste fehlt, Reste aber noch da sind (<code>de.sunnyc.wsc.shrinkr</code> usw.).
+                Paket in der Paketliste fehlt, Reste aber noch da sind (<code>com.example.demoapp</code> usw.).
             </p>
             <span class="recovery-scenario-cta">Plugin Uninstall →</span>
         </a>
@@ -9733,7 +9733,7 @@ elseif ($mode === RECOVERY_MODE_CACHE_CLEAR) {
         cache/<br>
         templates/compiled/<br>
         acp/templates/compiled/<br>
-        sowie bei installierten Anwendungen z.&nbsp;B. <code>shrinkr/templates/compiled/</code> und <code>shrinkr/acp/templates/compiled/</code>.<br><br>
+        sowie bei installierten Anwendungen z.&nbsp;B. <code>demoapp/templates/compiled/</code> und <code>demoapp/acp/templates/compiled/</code>.<br><br>
         <strong>Hinweis:</strong> Anschließend werden fehlende Option-<code>define()</code>s aus der Datenbank <strong>aller Plugins</strong> sowie aus kompilierten Templates ermittelt und sicher in <code>options.inc.php</code> nachgetragen (gegen Fatal Error „Undefined constant“ im ACP).
     </div>
 
@@ -9929,7 +9929,7 @@ elseif ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
     <div class="alert alert-warning">
         <strong>Typisches Symptom:</strong> ACP zeigt <code>ClassNotFoundException</code> für eine Klasse, die im Bootstrap
         (<code>lib/bootstrap/de.*.php</code>) registriert ist, deren <code>.class.php</code> auf dem Server fehlt
-        (z.&nbsp;B. nach partiellem Löschen von <code>shrinkr/lib/</code>).<br><br>
+        (z.&nbsp;B. nach partiellem Löschen von <code>demoapp/lib/</code>).<br><br>
         Das Tool liest <code>lib/bootstrap/*.php</code>, findet fehlende Klassen und kopiert sie aus Ihrem
         <strong>Paket-Archiv</strong> (<code>files.tar</code> / <code>files_wcf.tar</code>), leert danach den Cache und räumt Uploads auf.
     </div>
@@ -9950,10 +9950,10 @@ elseif ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
     <form method="POST" enctype="multipart/form-data" action="<?= \htmlspecialchars($fileRepairUrl) ?>">
         <?php recoveryRenderFormModeHiddenFields(RECOVERY_MODE_PACKAGE_FILE_REPAIR, $authHash); ?>
         <input type="hidden" name="analyze_file_repair" value="1">
-        <label for="package_file">Paket-Archiv (.tar.gz) — z.&nbsp;B. de.sunnyc.wsc.shrinkr_v1.0.17.tar.gz</label>
+        <label for="package_file">Paket-Archiv (.tar.gz) — z.&nbsp;B. com.example.demoapp_v1.0.17.tar.gz</label>
         <input type="file" name="package_file" id="package_file" accept=".tar,.tar.gz,.tgz" required>
         <p style="margin-top:8px"><small>Optional Paket-ID:</small></p>
-        <input type="text" name="package_identifier" placeholder="de.sunnyc.wsc.shrinkr" style="max-width:420px">
+        <input type="text" name="package_identifier" placeholder="com.example.demoapp" style="max-width:420px">
         <p style="margin-top:16px">
             <button type="submit" class="button"><i class="fa-solid fa-magnifying-glass"></i> Paket analysieren &amp; Vorschau</button>
         </p>
@@ -9991,17 +9991,10 @@ elseif ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
 <?php
     $wizardEmergencyFixed = recoverySessionGetEmergencyFixed($authHash);
     if ($wizardEmergencyFixed !== null) {
-        $suggestedPkg = '';
-        foreach (recoveryExtractMissingClassesFromLog($wcfDir) as $cn) {
-            if (\preg_match('/^([a-z0-9]+)\\\\/', (string) $cn, $m)) {
-                $suggestedPkg = 'de.sunnyc.wsc.' . $m[1];
-                break;
-            }
-        }
-        $removeUrl = recoveryBuildModeUrl(RECOVERY_MODE_PLUGIN_UNINSTALL, $authHash, $suggestedPkg !== '' ? ['package_identifier' => $suggestedPkg] : []);
+        $removeUrl = recoveryBuildModeUrl(RECOVERY_MODE_PLUGIN_UNINSTALL, $authHash);
         ?>
     <div class="alert alert-warning" style="margin-bottom:20px">
-        <strong>ACP-Notfall wurde bereits ausgeführt.</strong> Dateien nicht wiederherstellen — Plugin vollständig entfernen.
+        <strong>ACP-Notfall wurde bereits ausgeführt.</strong> Wenn Sie ein Plugin entfernen möchten, wählen Sie das betroffene Paket und prüfen Sie die Analyse.
         <a href="<?= \htmlspecialchars($removeUrl) ?>" class="button" style="margin-left:12px;margin-top:8px;display:inline-block">
             <i class="fa-solid fa-trash-can"></i> Plugin entfernen
         </a>
@@ -10202,7 +10195,7 @@ elseif ($mode === RECOVERY_MODE_RECOVERY_WIZARD) {
         <p><label><input type="checkbox" name="do_db_event_listeners" value="1" <?= !empty($suggest['dbEventListeners']) ? 'checked' : '' ?>>
             <strong>4. DB Event-Listener bereinigen</strong> — <strong><?= \count($orphDb) ?></strong> Eintrag/Einträge in
             <code>wcf<?= (int) WCF_N ?>_event_listener</code> zeigen auf fehlende Klassen
-            <em>(laut Log z.&nbsp;B. <code>BoxCollectingShrinkrDashboardListener</code> — das behebt den ACP-Dashboard-Fehler).</em></label></p>
+            <em>(laut Log z.&nbsp;B. <code>BoxCollectingDemoAppDashboardListener</code> — das behebt den ACP-Dashboard-Fehler).</em></label></p>
         <?php if (isset($recByKey['dbEventListeners'])): ?>
         <div class="recovery-step-help"><?= $recByKey['dbEventListeners']['why'] ?? '' ?></div>
         <?php endif; ?>

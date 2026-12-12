@@ -81,6 +81,8 @@ Remove broken ACP menu items (by identifier or uploaded `.tar`/`.tar.gz`), with 
 
 ### Plugin Uninstall
 
+To start a new analysis, enter the package identifier or upload the package archive. Before removing anything, check that the displayed identifier matches the affected package.
+
 3-step wizard: analyse all PIP resources → optional SQL backup → execute. Dry-run available. **Irreversible** — back up your database first.
 
 ### User Management

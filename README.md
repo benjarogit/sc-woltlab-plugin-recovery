@@ -81,6 +81,8 @@ Defekte ACP-Menüeinträge entfernen (per Identifier oder hochgeladenem `.tar`/`
 
 ### Plugin Uninstall
 
+Gib für eine neue Analyse die Paketkennung ein oder lade das Paketarchiv hoch. Prüfe vor dem Entfernen, ob die angezeigte Kennung zum betroffenen Paket gehört.
+
 3-Schritt-Assistent: Analyse aller PIP-Ressourcen → optionales SQL-Backup → Ausführung. Dry-Run möglich. **Unwiderruflich** — vorher Datenbank sichern.
 
 ### User Management

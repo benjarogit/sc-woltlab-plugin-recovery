@@ -521,7 +521,7 @@ function recoveryResolvePackageInputFromRequest(string $authHash = ''): array
     if ($raw !== null && $raw !== '') {
         try {
             $identifier = recoveryValidatePackageIdentifier($raw);
-            $extractDir = recoveryResolveTrustedExtractDir($authHash);
+            $extractDir = recoveryResolveTrustedExtractDir($authHash, $identifier);
             if ($authHash !== '') {
                 recoveryStorePackageContext($authHash, $identifier, $extractDir);
             }
@@ -1324,35 +1324,7 @@ function recoveryFindBrokenApplicationRows(\wcf\system\database\Database $db, in
     return $rows;
 }
 
-/**
- * @return list<array{packageID: int, package: string, packageName: string}>
- */
-function recoveryFindUninstallDbPackages(\wcf\system\database\Database $db): array
-{
-    $n = WCF_N;
-    $rows = [];
-    try {
-        $sql = "SELECT packageID, package, packageName
-                FROM wcf{$n}_package
-                WHERE package = 'de.sunnyc.wsc.shrinkr'
-                   OR package LIKE '%shrinkr%'
-                ORDER BY package";
-        $statement = $db->prepareStatement($sql);
-        $statement->execute();
-        while ($row = $statement->fetchArray()) {
-            $rows[] = [
-                'packageID' => (int) ($row['packageID'] ?? 0),
-                'package' => (string) ($row['package'] ?? ''),
-                'packageName' => (string) ($row['packageName'] ?? ''),
-            ];
-        }
-    } catch (\Throwable $ignored) {
-    }
-
-    return $rows;
-}
-
-function recoveryUninstallShouldShowInputForm(string $authHash = ''): bool
+function recoveryUninstallShouldShowInputForm(): bool
 {
     if (recoveryWasPostTruncated()) {
         return true;
@@ -1364,13 +1336,6 @@ function recoveryUninstallShouldShowInputForm(string $authHash = ''): bool
         return false;
     }
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-        if ($authHash !== '') {
-            $ctx = recoveryLoadPackageContext($authHash);
-            if ($ctx && !empty($ctx['packageIdentifier'])) {
-                return false;
-            }
-        }
-
         return true;
     }
     if (recoveryHasUploadedPackageFile()) {
@@ -1468,7 +1433,7 @@ function recoveryMaybeRedirectWizardDisplayRebuild(string $authHash, \wcf\system
     exit;
 }
 
-function recoveryResolveTrustedExtractDir(?string $authHash = null): ?string
+function recoveryResolveTrustedExtractDir(?string $authHash = null, ?string $identifier = null): ?string
 {
     $postedExtract = $_POST['extract_dir'] ?? $_GET['extract_dir'] ?? null;
     if ($postedExtract) {
@@ -1486,6 +1451,9 @@ function recoveryResolveTrustedExtractDir(?string $authHash = null): ?string
 
     if ($authHash !== null && $authHash !== '') {
         $ctx = recoveryLoadPackageContext($authHash);
+        if ($identifier !== null && ($ctx['packageIdentifier'] ?? null) !== $identifier) {
+            return null;
+        }
         if (!empty($ctx['extractDir']) && \is_dir((string) $ctx['extractDir'])) {
             return (string) $ctx['extractDir'];
         }
@@ -1812,7 +1780,7 @@ function recoveryPhpSingleQuotedDefineNameLiteral(string $name): string
 }
 
 /**
- * Erstes Segment OPTION_KONSTANTE → Kleinbuchstaben (z. B. SHRINKR_ACTIVE → shrinkr), nur bei Unterstrich.
+ * Erstes Segment OPTION_KONSTANTE → Kleinbuchstaben (z. B. DEMOAPP_ACTIVE → demoapp), nur bei Unterstrich.
  */
 function recoveryLeadingPrefixSegmentLowerFromConstant(string $constant): ?string
 {
@@ -1888,7 +1856,7 @@ function recoveryDiscoverPhpNamespacesInApplicationLibs(string $wcfRoot, int $ma
 }
 
 /**
- * Namespaces, deren Root-Segment (vor erstem \\) zum Konstanten-Präfix passt (shrinkr ↔ shrinkr\\system\\…).
+ * Namespaces, deren Root-Segment (vor erstem \\) zum Konstanten-Präfix passt (demoapp ↔ demoapp\\system\\…).
  *
  * @param list<string> $namespaces
  * @return list<string>
@@ -1907,7 +1875,7 @@ function recoveryNamespacesWhoseRootMatchesPrefix(array $namespaces, string $pre
 }
 
 /**
- * Namespace-Spiegelung nur für Plugin-artige Konstanten (z. B. SHRINKR_* → shrinkr\\…).
+ * Namespace-Spiegelung nur für Plugin-artige Konstanten (z. B. DEMOAPP_* → demoapp\\…).
  * {@see WCF_*} liefert Präfix „wcf“ — dann würden tausende {@see define()} ins gesamte Core-Namespace
  * geschrieben (Kapazität/Konflikte/Parse-Zeit). Dieselben Ausschlüsse wie bei gefährlichen Globals.
  */
@@ -2262,7 +2230,7 @@ function recoveryEnsureOptionConstantFallbacks(\wcf\system\database\Database $db
 
     $libNamespaces = recoveryDiscoverPhpNamespacesInApplicationLibs($wcfRoot, 550);
     $log[] = 'Option-Konstanten-Fallback: Namespace-Spiegelung — ' . \count($libNamespaces)
-        . ' PHP-Namespaces unter App-lib/ (Präfix-Match zur Konstante, z. B. shrinkr ↔ shrinkr\\\\…)';
+        . ' PHP-Namespaces unter App-lib/ (Präfix-Match zur Konstante, z. B. demoapp ↔ demoapp\\\\…)';
 
     /** @var array<string, true> $fqSeen */
     $fqSeen = [];
@@ -6874,9 +6842,6 @@ function recoveryRenderAcpRecoveredGuidance(
     $cacheDeleted = (int) ($result['cacheDeleted'] ?? 0);
     $appsRepaired = !empty($result['applicationsRepaired']);
     $logClasses = $result['logClasses'] ?? [];
-    $uninstallShrinkrUrl = recoveryBuildModeUrl(RECOVERY_MODE_PLUGIN_UNINSTALL, $authHash, [
-        'package_identifier' => 'de.sunnyc.wsc.shrinkr',
-    ]);
     $sysCheckUrl = recoveryBuildModeUrl(RECOVERY_MODE_SYSTEM_CHECK, $authHash);
     ?>
     <div class="recovery-run-block recovery-acp-done-panel" id="recovery-acp-done">
@@ -6923,12 +6888,9 @@ function recoveryRenderAcpRecoveredGuidance(
         <p class="recovery-rec-section-label">Was Sie jetzt tun sollten</p>
         <ol class="recovery-rec-next">
             <li><a href="<?= \htmlspecialchars($acpUrl) ?>" class="button buttonPrimary" target="_blank" rel="noopener"><?= recoveryFaIcon(16, 'gauge-high') ?> ACP öffnen</a> und prüfen, ob das Dashboard lädt.</li>
-            <li>Steht das Plugin noch unter <strong>Pakete</strong> im ACP?
-                <strong>Ja</strong> → dort deinstallieren oder
-                <a href="<?= \htmlspecialchars($uninstallUrl) ?>">Plugin entfernen</a> im Recovery Tool.
-                <strong>Nein</strong> → Reste mit
-                <a href="<?= \htmlspecialchars($uninstallShrinkrUrl) ?>">Plugin entfernen</a>
-                (<code>de.sunnyc.wsc.shrinkr</code>, DB + optional <code>shrinkr/</code>).
+            <li>Wenn Sie das Plugin entfernen möchten, verwenden Sie die Paketverwaltung im ACP.
+                Fehlt es dort, können Sie unter <a href="<?= \htmlspecialchars($uninstallUrl) ?>">Plugin entfernen</a>
+                die Paketkennung eingeben oder das Paketarchiv hochladen. Prüfen Sie die Analyse vor dem Entfernen.
             </li>
             <li><strong>Nicht</strong> den Recovery-Wizard nutzen, um fehlende Plugin-Dateien wiederherzustellen — das wäre eine Neuinstallation, keine Entfernung.</li>
             <li>Optional: <a href="<?= \htmlspecialchars($sysCheckUrl) ?>">System-Check</a> erneut ausführen.</li>
@@ -7708,7 +7670,7 @@ function recoveryClearAllCaches(?string $wcfDir = null): array
 
 /**
  * Löscht kompilierte Templates und Datei-Caches per Filesystem (Fallback ohne WCF/CacheHandler).
- * Inkl. Anwendungen im Installations-Stamm wie z.&nbsp;B. shrinkr/acp/templates/compiled.
+ * Inkl. Anwendungen im Installations-Stamm wie z.&nbsp;B. demoapp/acp/templates/compiled.
  */
 function clearCompiledTemplates(): int
 {
@@ -7815,7 +7777,7 @@ function recoveryExtractPackageInstructionTars(string $extractDir, array &$log):
 }
 
 /**
- * WoltLab-Klassenname → lib/…/*.class.php (erstes Segment = App, z. B. shrinkr).
+ * WoltLab-Klassenname → lib/…/*.class.php (erstes Segment = App, z. B. demoapp).
  *
  * @return array{application: string, relative: string}|null
  */
@@ -8293,7 +8255,7 @@ function recoveryFindMissingBootstrapClasses(string $wcfDir): array
 
 /**
  * @param list<string> $fqcnList
- * @return array<string, list<string>> App-Präfix (z. B. shrinkr) → Klassen
+ * @return array<string, list<string>> App-Präfix (z. B. demoapp) → Klassen
  */
 function recoveryGroupFqcnByApplicationPrefix(array $fqcnList): array
 {
@@ -8785,7 +8747,7 @@ function recoveryBuildWizardRecommendations(array $diag, ?string $packageLabel =
             'title' => '3. Bootstrap neutralisieren (ACP-Notfall)',
             'why' => $neutral . ' PSR-14-<code>EventHandler::register()</code>-Zeile(n) verweisen auf nicht ladbare Klassen '
                 . 'oder auf Klassen, die das WoltLab-Log als fehlend meldet '
-                . '(z.&nbsp;B. <code>BoxCollectingShrinkrDashboardListener</code>). '
+                . '(z.&nbsp;B. <code>BoxCollectingDemoAppDashboardListener</code>). '
                 . 'Diese werden in <code>lib/bootstrap/*.php</code> auskommentiert (Backup neben der Datei).',
             'recommended' => true,
             'required' => true,
@@ -9413,16 +9375,21 @@ function recoveryWizardSaveState(string $authHash, array $state): void
     );
 }
 
-/**
- * Paket-Archiv aus Session (Paket-Kontext + Wizard-State + POST).
- */
-function recoveryResolveWizardExtractDir(string $authHash): ?string
+/** A later upload must not silently change the target of an existing plan. */
+function recoveryWizardAcceptsPlanArchive(array $state, array $meta): bool
 {
-    $fromPost = recoveryResolveTrustedExtractDir($authHash);
-    if ($fromPost !== null) {
-        return $fromPost;
+    if (!empty($state['fullServerScan'])) {
+        return empty($state['packageLabel']) && empty($state['scopeApplication']);
     }
 
+    return ($state['packageLabel'] ?? '') === $meta['package']
+        && ($state['scopeApplication'] ?? '') === $meta['applicationDirectory']
+        && (empty($state['isApplication']) || !empty($meta['isApplication']));
+}
+
+/** Only an archive explicitly selected during this wizard belongs to this plan. */
+function recoveryResolveWizardExtractDir(string $authHash): ?string
+{
     $wizard = recoveryWizardLoadState($authHash);
     $stored = isset($wizard['extractDir']) ? (string) $wizard['extractDir'] : '';
     if ($stored !== '' && \is_dir($stored)) {
