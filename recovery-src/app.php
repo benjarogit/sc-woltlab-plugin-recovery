@@ -7731,6 +7731,36 @@ function clearCompiledTemplates(): int
 // ============================================================================
 
 /**
+ * @return array{package: string, applicationDirectory: string, isApplication: bool}|null
+ */
+function recoveryParsePackageMetaFromExtractDir(string $extractDir): ?array
+{
+    $path = findFileInExtractDir($extractDir, '', 'package.xml');
+    $meta = $path ? parsePackageXml($path) : null;
+    $package = \trim((string) ($meta['package'] ?? ''));
+    if ($package === '') {
+        return null;
+    }
+
+    if ($meta['isApplication']) {
+        $directory = $meta['applicationDirectory'] ?: recoveryGuessApplicationFromPackageIdentifier($package);
+    } else {
+        $files = recoveryDiscoverFileInstructionTarsFromPackageXml($extractDir, $meta);
+        $targets = \array_unique(\array_column($files, 'target'));
+        $apps = \array_values(\array_diff($targets, ['wcf']));
+        if (!$targets || \count($apps) > 1) {
+            return null;
+        }
+        $directory = $apps[0] ?? 'wcf';
+    }
+    if (!recoveryValidateAppDirectoryName($directory)) {
+        return null;
+    }
+
+    return ['package' => $package, 'applicationDirectory' => $directory, 'isApplication' => $meta['isApplication']];
+}
+
+/**
  * Entpackt files.tar / files_wcf.tar aus einem Plugin-Archiv in Unterordner.
  *
  * @return array{package: string, roots: array<string, string>}|null
@@ -10509,6 +10539,7 @@ function parsePackageXml($packageXmlPath) {
         'package' => (string)$xml['name'],
         'application' => (string)$xml['application'] ?: '',
         'isApplication' => (int) $xml->packageinformation->isapplication !== 0,
+        'applicationDirectory' => \trim((string) ($xml->packageinformation->applicationdirectory ?? '')),
         'instructions' => []
     ];
 

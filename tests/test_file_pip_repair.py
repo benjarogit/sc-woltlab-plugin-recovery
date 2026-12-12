@@ -25,6 +25,9 @@ FUNCTIONS = (
     "recoveryExtractPayloadRootForTar",
     "findFileInExtractDir",
     "parsePackageXml",
+    "recoveryGuessApplicationFromPackageIdentifier",
+    "recoveryParsePackageMetaFromExtractDir",
+    "recoveryFilterFqcnByApplicationPrefix",
     "recoveryWizardExecutePlan",
 )
 
@@ -46,6 +49,41 @@ def tar_file(path, name, content):
 
 
 class FilePipRepairTests(unittest.TestCase):
+    def test_wizard_upload_metadata(self):
+        source = (ROOT / 'recovery-src/app.php').read_text()
+        wizard = (ROOT / 'recovery-src/lib/Recovery/Modes/recovery_wizard.php').read_text()
+        self.assertIn('recoveryParsePackageMetaFromExtractDir(', wizard)
+        program = php_recovery_functions(source)
+        program += "\necho json_encode(recoveryParsePackageMetaFromExtractDir($argv[1]), JSON_THROW_ON_ERROR);"
+        with tempfile.TemporaryDirectory() as directory:
+            xml = Path(directory) / 'package.xml'
+            for folder, expected in ((None, None), ('', 'demoapp'), ('catalog', 'catalog')):
+                with self.subTest(folder=folder):
+                    if folder is not None:
+                        xml.write_text('<package xmlns="http://www.woltlab.com" name="com.example.demoapp">'
+                                       '<packageinformation><isapplication>1</isapplication>'
+                                       f'<applicationdirectory>{folder}</applicationdirectory>'
+                                       '</packageinformation></package>', encoding='utf-8')
+                    result = subprocess.run(['php', '-r', program, directory], capture_output=True,
+                                            text=True, timeout=10, check=True)
+                    self.assertEqual(json.loads(result.stdout), None if expected is None else
+                                     dict(package='com.example.demoapp', applicationDirectory=expected, isApplication=True))
+
+    def test_addon_scope_never_expands_to_a_server_scan(self):
+        program = php_recovery_functions((ROOT / "recovery-src/app.php").read_text())
+        program += "\necho json_encode(recoveryParsePackageMetaFromExtractDir($argv[1]), JSON_THROW_ON_ERROR);"
+        with tempfile.TemporaryDirectory() as directory:
+            for targets, expected in (([''], 'wcf'), (['catalog'], 'catalog'), (['one', 'two'], None)):
+                with self.subTest(targets=targets):
+                    body = ''.join(f'<instruction type="file" application="{target}"/>' for target in targets)
+                    (Path(directory) / 'package.xml').write_text(
+                        '<package xmlns="http://www.woltlab.com" name="com.example.addon">'
+                        f'<instructions type="install">{body}</instructions></package>', encoding='utf-8')
+                    result = subprocess.run(['php', '-r', program, directory], capture_output=True,
+                                            text=True, timeout=10, check=True)
+                    self.assertEqual(json.loads(result.stdout), None if expected is None else
+                                     dict(package='com.example.addon', applicationDirectory=expected, isApplication=False))
+
     def test_file_pip_defaults_and_different_targets_match_woltlab(self):
         source = (ROOT / "recovery-src/app.php").read_text()
         program = php_recovery_functions(source) + r'''
@@ -55,17 +93,17 @@ echo json_encode(recoveryDiscoverFileInstructionTarsFromPackageXml($argv[1], $me
         cases = [
             ("", '<instruction type="file"/>', [("files.tar", "wcf")]),
             ("<packageinformation><isapplication>1</isapplication></packageinformation>",
-             '<instruction type="file"/>', [("files.tar", "shrinkr")]),
+             '<instruction type="file"/>', [("files.tar", "demoapp")]),
             ("", '<instruction type="file" application="wcf"/>'
-                 '<instruction type="file" application="shrinkr"/>'
-                 '<instruction type="file" application="shrinkr" path="legacy.tar"/>',
-             [("files.tar", "wcf"), ("files.tar", "shrinkr"), ("legacy.tar", "shrinkr")]),
+                 '<instruction type="file" application="demoapp"/>'
+                 '<instruction type="file" application="demoapp" path="legacy.tar"/>',
+             [("files.tar", "wcf"), ("files.tar", "demoapp"), ("legacy.tar", "demoapp")]),
         ]
         for info, instructions, expected in cases:
             with self.subTest(instructions=instructions, info=info), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 (root / "package.xml").write_text(
-                    '<package xmlns="http://www.woltlab.com" name="com.example.shrinkr">'
+                    '<package xmlns="http://www.woltlab.com" name="com.example.demoapp">'
                     + info + '<instructions type="install">' + instructions + '</instructions></package>',
                     encoding="utf-8",
                 )
@@ -83,7 +121,7 @@ echo json_encode(recoveryDiscoverFileInstructionTarsFromPackageXml($argv[1], $me
             package.mkdir()
             (package / "package.xml").write_text(
                 '<package xmlns="http://www.woltlab.com" name="com.example.addon">'
-                '<instructions type="install"><instruction type="file" application="shrinkr">'
+                '<instructions type="install"><instruction type="file" application="demoapp">'
                 'app-assets.tar</instruction></instructions>'
                 '<instructions type="update" fromversion="1.0.0"><instruction type="file">'
                 'update-only.tar</instruction></instructions>'
@@ -120,19 +158,23 @@ mkdir($site);
 file_put_contents($site . '/control.txt', 'keep');
 $db = new \wcf\system\database\Database();
 $log = [];
+$meta = recoveryParsePackageMetaFromExtractDir($root . '/package');
+expect($meta['applicationDirectory'] === 'demoapp' && !$meta['isApplication'], 'Addon targets its declared application');
+$classes = recoveryFilterFqcnByApplicationPrefix(['demoapp\action\ReportAction', 'other\action\Unrelated'], $meta['applicationDirectory']);
+expect($classes === ['demoapp\action\ReportAction'], 'Only the chosen application is diagnosed');
 $plan = ['files' => true, 'extractDir' => $root . '/package',
-    'classes' => ['shrinkr\action\ReportAction'], 'dryRun' => true];
+    'classes' => $classes, 'dryRun' => true];
 $preview = recoveryWizardExecutePlan($site, $db, 1, $plan, $log);
 expect($preview['dryRun'] && $preview['copiedFiles'] === [], 'Preview reports no writes');
 expect(scandir($site) === ['.', '..', 'control.txt'], 'Preview keeps the site unchanged');
-expect(in_array('[DRY-RUN] [Dateien] WÜRDE kopieren: shrinkr\action\ReportAction', $log, true),
+expect(in_array('[DRY-RUN] [Dateien] WÜRDE kopieren: demoapp\action\ReportAction', $log, true),
     'Preview recognizes the declared application archive');
 
 $plan['dryRun'] = false;
 $result = recoveryWizardExecutePlan($site, $db, 1, $plan, $log);
 expect($result['copiedFiles'] === ['lib/action/ReportAction.class.php',
     'lib/bootstrap/com.example.addon.php'], 'Repair copies the declared targets');
-expect(file_get_contents($site . '/shrinkr/lib/action/ReportAction.class.php') === 'declared application file',
+expect(file_get_contents($site . '/demoapp/lib/action/ReportAction.class.php') === 'declared application file',
     'Application file comes from the declared install archive');
 expect(file_get_contents($site . '/lib/bootstrap/com.example.addon.php') === 'declared WCF bootstrap',
     'Bootstrap comes from the declared WCF archive');

@@ -1,5 +1,9 @@
 # Übergabe: Plugin Recovery
 
+## Archivwahl im Assistenten
+
+Im Entwicklungsstand fehlte die vom Assistenten aufgerufene Funktion für die Paketmetadaten. Die Funktion verwendet jetzt den gemeinsamen XML-Parser. Eine neue Offline-Regression prüft fehlende Metadaten, das deklarierte Anwendungsverzeichnis und das Paketkürzel als Ersatz bei fehlender Angabe. Zusatzpakete verwenden das eindeutige Anwendungsziel der Datei-Anweisungen oder WCF. Mehrere verschiedene Anwendungsziele stoppen die Auswahl. Die Option zum Überspringen eines Anwendungs-Bootstraps setzt eine im Archiv ausgewiesene Anwendung voraus. Der Assistent wurde dabei nicht auf einer laufenden Website ausgeführt.
+
 ## GitHub-Prüfung für Recovery
 
 Der Datei-PIP-Fix aus PR #2 erhält eine GitHub-Prüfung auf PHP 8.1 und 8.6. Sie verwendet die bestehenden Syntax- und Offline-Regressionsprüfungen einschließlich des Assistenten mit synthetischen Testdateien. Ergebnisse für den jeweiligen Commit stehen in den Checks des PRs. Die Wiederherstellung nach einem Updateabbruch bleibt ein eigener Live-Nachweis in WSC Lokal. [Recovery-PR #2](https://github.com/benjarogit/sc-woltlab-plugin-recovery/pull/2)
