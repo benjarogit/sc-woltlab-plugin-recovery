@@ -101,6 +101,8 @@ Cleans orphaned `wcf_package_installation_queue` and `wcf_application` entries.
 
 In the development version, “Repair plugin files” also lists modified classes recorded in the package file log. Missing files are preselected. Select existing files explicitly to overwrite them. You can select the package bootstrap separately. An empty or stale selection copies nothing. Use a trusted archive of the intended version. This repair leaves the options file unchanged.
 
+When you repeat the analysis, the tool also checks registered PHP classes that already match the archive. A warning can therefore appear even when there is no file to select. Compare the file log with your backup. If no registered paths can be determined, the log remains unverified.
+
 After copying, “Repair plugin files” checks each copied PHP class against the SHA-256 digest in the package file log. A warning identifies each file whose digest differs or cannot be verified unambiguously. This can happen after an interrupted update. Compare the package version, file log and any additional files with your backup. The individual repair leaves the log and extra files untouched. The separately selectable bootstrap is outside this check.
 
 Upload the package archive. In the development version, the wizard’s file preview checks the selected classes against the declared file archives. It reports missing source files and lists the package bootstrap when it will be synchronized. The preview leaves installed files unchanged. Review the selection and back up the affected files before proceeding. The repair can overwrite existing files.

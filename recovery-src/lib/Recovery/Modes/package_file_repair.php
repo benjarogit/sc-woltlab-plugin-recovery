@@ -6,13 +6,18 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
     $fileRepairUrl = recoveryBuildModeUrl(RECOVERY_MODE_PACKAGE_FILE_REPAIR, $authHash);
     $wcfDir = \rtrim(WCF_DIR, '/\\') . \DIRECTORY_SEPARATOR;
     $liveMissing = recoveryFindMissingBootstrapClasses($wcfDir);
-    $fileChoices = static function (array $payload) use ($db, $wcfDir, $liveMissing): array {
+    $fileChoices = static function (array $payload, ?array &$matchingHashes = null) use ($db, $wcfDir, $liveMissing): array {
         $row = recoveryLookupPackageInDatabase($db, $payload['package']);
         $paths = ($row['package'] ?? null) === $payload['package']
             ? recoveryLoadPackageFileLogPaths($db, WCF_N, (int) $row['packageID'])
             : [];
 
-        return recoveryFileRepairChoices($wcfDir, $payload, $liveMissing, $paths);
+        if (!$paths) {
+            // Missing package ownership and a failed lookup both leave the log unverified.
+            $matchingHashes = null;
+        }
+
+        return recoveryFileRepairChoices($wcfDir, $payload, $liveMissing, $paths, $matchingHashes);
     };
 ?>
     <h1>Plugin-Dateien reparieren</h1>
@@ -105,13 +110,27 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
                 }
                 recoveryRenderAlert('error', $body, null, true);
             } else {
-                $choices = $fileChoices($payload);
+                $matchingHashes = [];
+                $choices = $fileChoices($payload, $matchingHashes);
                 $analyzeBody = 'Paket <code>' . \htmlspecialchars((string) ($payload['package'] ?? $packageInput['packageIdentifier'] ?? '')) . '</code>'
                     . ' (Anwendungen: <code>' . \htmlspecialchars(\implode(', ', \array_keys($payload['roots']))) . '</code>)<br>';
                 foreach ($analyzeLog as $line) {
                     $analyzeBody .= \htmlspecialchars($line) . '<br>';
                 }
                 recoveryRenderAlert('info', $analyzeBody, 'Analyse', true);
+                $warnings = [];
+                if ($matchingHashes === null) {
+                    recoveryRenderAlert('warning', 'Keine registrierten Dateipfade ermittelt. Das Dateiprotokoll konnte nicht geprüft werden.');
+                } else {
+                    $warnings = recoveryCompareClassFileLogHashes($db, WCF_N, $payload['package'], $matchingHashes);
+                }
+                if ($warnings) {
+                    $body = 'Diese Klassen stimmen mit dem Archiv überein. Vergleichen Sie das Dateiprotokoll mit Ihrer Sicherung.';
+                    foreach ($warnings as $warning) {
+                        $body .= '<br>' . \htmlspecialchars($warning);
+                    }
+                    recoveryRenderAlert('warning', $body, 'Dateiprotokoll prüfen', true);
+                }
 ?>
     <form method="POST" action="<?= \htmlspecialchars($fileRepairUrl) ?>">
         <?php recoveryRenderFormModeHiddenFields(RECOVERY_MODE_PACKAGE_FILE_REPAIR, $authHash); ?>

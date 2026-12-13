@@ -22,6 +22,7 @@ FUNCTIONS = (
     "recoveryClassNameToLibRelativePath",
     "recoveryFileRepairChoices",
     "recoveryClassFileLogWarnings",
+    "recoveryCompareClassFileLogHashes",
     "recoveryRepairMissingPluginFilesFromPayload",
     "recoveryDiscoverFileInstructionTarsFromPackageXml",
     "recoveryExtractPayloadRootForTar",
@@ -82,6 +83,7 @@ $db=new class {
         if ($state==='unavailable') throw new Exception('private database details');
         $hash=hash('sha256', $state==='changed' ? 'changed' : 'original', true);
         $this->rows=[['application'=>'other','filename'=>'lib/Existing.class.php','sha256'=>hash('sha256','original',true)]];
+        $this->rows[]=['application'=>'demo','filename'=>'lib/Identical.class.php','sha256'=>hash('sha256','same',true)];
         if ($state==='duplicate') $this->rows[]=['application'=>'demo','filename'=>'lib/Existing.class.php','sha256'=>$hash];
         if ($state!=='missing') {
             $this->rows[]=['application'=>'demo','filename'=>'lib/Existing.class.php','sha256'=>$state==='invalid' ? 'bad' : $hash];
@@ -96,7 +98,7 @@ function recoveryFindMissingBootstrapClasses($site){return ['demo\Missing'];}
 function recoveryResolveTrustedExtractDir($auth){return $GLOBALS['argv'][1].'/package';}
 function recoveryResolvePackageInputFromRequest($auth){return ['extractDir'=>recoveryResolveTrustedExtractDir($auth)];}
 function recoveryLookupPackageInDatabase($db,$name){return ['packageID'=>2,'package'=>$name];}
-function recoveryLoadPackageFileLogPaths(...$args){return ['demo/lib/Existing.class.php','demo/lib/Identical.class.php'];}
+function recoveryLoadPackageFileLogPaths(...$args){return !empty($_POST['no_paths']) ? [] : ['demo/lib/Existing.class.php','demo/lib/Identical.class.php'];}
 function recoveryRenderFormModeHiddenFields(...$args){}
 function recoveryRenderActionBar(...$args){}
 function recoveryFaIcon(...$args){return '';}
@@ -186,6 +188,28 @@ echo json_encode(compact('html','alerts','effects','messages'),JSON_THROW_ON_ERR
             boot, = [c for c in choices if 'bootstrap/' in c[2]]
             self.assertEqual(submit(confirm_file_repair=1, repair_files=[boot[0]])['alerts'], ['success'])
             self.assertEqual(bootstrap.read_bytes(), b'bootstrap')
+
+            unverified = submit(analyze_file_repair=1, no_paths=1)
+            self.assertEqual(unverified['effects'], [])
+            self.assertEqual(unverified['alerts'], ['info', 'warning'])
+            self.assertIn('Dateiprotokoll', unverified['messages'][-1])
+
+            # A second analysis must still reveal an interrupted update's stale log.
+            (lib / 'Missing.class.php').write_bytes(b'missing')
+            for state in ('match', 'changed', 'missing', 'invalid', 'unavailable', 'duplicate'):
+                with self.subTest(preview=state):
+                    preview = submit(analyze_file_repair=1, log_state=state)
+                    self.assertEqual(preview['effects'], [])
+                    self.assertNotIn('name="repair_files[]"', preview['html'])
+                    self.assertEqual(existing.read_bytes(), b'original')
+                    self.assertEqual(preview['alerts'], ['info'] if state == 'match' else ['info', 'warning'])
+                    if state != 'match':
+                        warning = preview['messages'][-1]
+                        self.assertIn('demo/lib/Existing.class.php', warning)
+                        self.assertIn('abweichend' if state == 'changed' else 'nicht prüfbar', warning)
+                        self.assertNotIn('private database details', warning)
+                        self.assertNotIn('Other.class.php', warning)
+                        self.assertNotIn('bootstrap/', warning)
 
     def test_wizard_upload_metadata(self):
         source = (ROOT / 'recovery-src/app.php').read_text()

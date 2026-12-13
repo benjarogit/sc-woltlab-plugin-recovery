@@ -8388,10 +8388,20 @@ function recoveryGuessApplicationFromPackageIdentifier(string $packageIdentifier
  * Match missing bootstrap references and existing, package-owned classes.
  * Recompute on confirmation so a stale selection cannot overwrite a newer file.
  *
+ * @param array<string,string>|null $matchingHashes Binary hashes for registered classes already matching the archive
  * @return array<string,array{path:string,class:?string,missing:bool}>
  */
-function recoveryFileRepairChoices(string $wcfDir, array $payload, array $missing, array $loggedPaths): array
+function recoveryFileRepairChoices(
+    string $wcfDir,
+    array $payload,
+    array $missing,
+    array $loggedPaths,
+    ?array &$matchingHashes = null
+): array
 {
+    if ($matchingHashes !== null) {
+        $matchingHashes = [];
+    }
     $package = $payload['package'];
     $site = \realpath($wcfDir);
     if ($site === false || !\preg_match('/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)+$/D', $package)
@@ -8444,7 +8454,14 @@ function recoveryFileRepairChoices(string $wcfDir, array $payload, array $missin
         }
         $new = @\hash_file('sha256', $source);
         $old = $exists ? @\hash_file('sha256', $target) : 'missing';
-        if ($new === false || $old === false || $new === $old) {
+        if ($new === false || $old === false) {
+            continue;
+        }
+        if ($new === $old) {
+            // A previous repair may have restored the bytes but left the interrupted update's log.
+            if ($matchingHashes !== null && $class !== null && isset($owned[$path])) {
+                $matchingHashes[$path] = \hex2bin($old);
+            }
             continue;
         }
         $id = \hash('sha256', $package . "\0" . $path . "\0" . $old . "\0" . $new);
@@ -8460,7 +8477,21 @@ function recoveryFileRepairChoices(string $wcfDir, array $payload, array $missin
  */
 function recoveryClassFileLogWarnings(object $db, int $wcfN, string $package, array $classes): array
 {
-    if (!$classes) {
+    $actualHashes = [];
+    foreach ($classes as $path => $destination) {
+        $actualHashes[$path] = @\hash_file('sha256', $destination, true);
+    }
+
+    return recoveryCompareClassFileLogHashes($db, $wcfN, $package, $actualHashes);
+}
+
+/**
+ * @param array<string,string|false> $actualHashes Application/path => binary SHA-256 or failed read
+ * @return list<string>
+ */
+function recoveryCompareClassFileLogHashes(object $db, int $wcfN, string $package, array $actualHashes): array
+{
+    if (!$actualHashes) {
         return [];
     }
 
@@ -8473,7 +8504,7 @@ function recoveryClassFileLogWarnings(object $db, int $wcfN, string $package, ar
             $statement->execute([(int) $owner['packageID']]);
             while ($row = $statement->fetchArray()) {
                 $path = $row['application'] . '/' . \ltrim(\str_replace('\\', '/', $row['filename']), '/');
-                if (isset($classes[$path])) {
+                if (isset($actualHashes[$path])) {
                     $hashes[$path] = \array_key_exists($path, $hashes) ? null : $row['sha256'];
                 }
             }
@@ -8484,9 +8515,8 @@ function recoveryClassFileLogWarnings(object $db, int $wcfN, string $package, ar
     }
 
     $warnings = [];
-    foreach ($classes as $path => $destination) {
+    foreach ($actualHashes as $path => $actual) {
         $expected = $hashes[$path] ?? null;
-        $actual = @\hash_file('sha256', $destination, true);
         if (!\is_string($expected) || \strlen($expected) !== 32 || $actual === false) {
             $warnings[] = 'Dateiprotokoll nicht prüfbar für ' . $path;
         } elseif (!\hash_equals($expected, $actual)) {

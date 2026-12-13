@@ -1,5 +1,11 @@
 # Übergabe: Plugin Recovery
 
+## 13. Dezember 2026 · Erneute Analyse nach Einzelreparatur (#11)
+
+Die Vorschau prüft auch registrierte, mit dem Archiv übereinstimmende Klassen gegen das Dateiprotokoll. Die Prüfsummen stammen aus dem bestehenden Vergleich. Bei fehlender Pfadliste erscheint ein eigener Hinweis. Keine zusätzliche Auswahl, keine Datenbankänderung, kein vollständiger Rollback.
+
+Sechs vorher fehlende Warnungen im Dialogtest mit lokalen Testdaten reproduziert. PHP-Syntax und 29 Offline-Tests einschließlich Prüfbuild bestanden. Auf PHP 8.6.0 ergab der Vergleich für eine bereits reparierte Klasse mit gesicherten Protokollzeilen über einen Testadapter vor der Aktualisierung Übereinstimmung, nach Abbruch eine Abweichung und nach Rückführung wieder Übereinstimmung. Die direkte Leseabfrage auf WCF 6.3.0 dev 1 erkannte eine passende Klasse und einen fehlenden Paketinhaber. Vollständige Browserabnahme, Rückführung des Protokolls, unabhängiges Review und Veröffentlichung bleiben offen.
+
 ## Dateiprotokoll nach einer Einzelreparatur – 13. Dezember 2026
 
 [Issue #11](https://github.com/benjarogit/sc-woltlab-plugin-recovery/issues/11) ergänzt die Einzelauswahl in [PR #10](https://github.com/benjarogit/sc-woltlab-plugin-recovery/pull/10). Kopierte Klassen werden anhand von Paket, Anwendung und Dateiname geprüft. Eine abweichende binäre SHA-256-Prüfsumme oder ein fehlender, mehrdeutiger oder unlesbarer Nachweis erzeugt eine Warnung. Keine Änderungen an Dateiprotokoll, Nummernfolgen oder zusätzlichen Dateien.
