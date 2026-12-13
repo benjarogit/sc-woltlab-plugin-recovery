@@ -1,5 +1,9 @@
 # Übergabe: Plugin Recovery
 
+## 13. Dezember 2026 · Zusätzliche ACP-Skripte (#11)
+
+Die Vorschau gleicht registrierte ACP-Skripte mit den deklarierten Dateiarchiven ab. Zwei fehlende Hinweise vor der Änderung reproduziert, anschließend mit und ohne gleichzeitige Klassenwarnung bestanden. Doppelte Pfade, fremde Anwendungen, ungültige Pfade und wieder vorhandene Skripte berücksichtigt. PHP-Syntax, 29 Offline-Tests und Prüfbuild bestanden. PHP 8.6.0 mit drei gesicherten Protokollständen gegen den wiederhergestellten Anwendungsordner ergab null, einen und wieder null Hinweise. Nur die Vergleichsfunktion lief dabei. Die Browserabnahme des Assistenten und die vollständige Rückführung bleiben offen. Keine Änderung der Kopierauswahl, Löschung oder Protokollkorrektur.
+
 ## 13. Dezember 2026 · Erneute Analyse nach Einzelreparatur (#11)
 
 Die Vorschau prüft auch registrierte, mit dem Archiv übereinstimmende Klassen gegen das Dateiprotokoll. Die Prüfsummen stammen aus dem bestehenden Vergleich. Bei fehlender Pfadliste erscheint ein eigener Hinweis. Keine zusätzliche Auswahl, keine Datenbankänderung, kein vollständiger Rollback.

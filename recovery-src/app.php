@@ -8384,6 +8384,24 @@ function recoveryGuessApplicationFromPackageIdentifier(string $packageIdentifier
     return recoveryValidateAppDirectoryName($guess) ? $guess : '';
 }
 
+/** Compare only declared application roots. A log entry does not prove a file still exists. */
+function recoveryUnmatchedAcpScripts(array $roots, array $loggedPaths): array
+{
+    $unmatched = [];
+    foreach (\array_unique($loggedPaths) as $path) {
+        if (!\preg_match('~^([a-z][a-z0-9_]*)/(acp/(?:[a-z0-9_.-]+/)*[a-z0-9_.-]+\.php)$~iD', $path, $parts)
+            || recoveryIsUnsafeArchiveRelativePath($path) || \str_contains($path, '/./')
+            || !isset($roots[$parts[1]])) {
+            continue;
+        }
+        if (!\is_file($roots[$parts[1]] . '/' . $parts[2])) {
+            $unmatched[] = $path;
+        }
+    }
+
+    return $unmatched;
+}
+
 /**
  * Match missing bootstrap references and existing, package-owned classes.
  * Recompute on confirmation so a stale selection cannot overwrite a newer file.

@@ -20,6 +20,7 @@ FUNCTIONS = (
     "recoveryExtractUndefinedConstantsFromLog",
     "recoveryExtractPackageInstructionTars",
     "recoveryClassNameToLibRelativePath",
+    "recoveryUnmatchedAcpScripts",
     "recoveryFileRepairChoices",
     "recoveryClassFileLogWarnings",
     "recoveryCompareClassFileLogHashes",
@@ -98,7 +99,7 @@ function recoveryFindMissingBootstrapClasses($site){return ['demo\Missing'];}
 function recoveryResolveTrustedExtractDir($auth){return $GLOBALS['argv'][1].'/package';}
 function recoveryResolvePackageInputFromRequest($auth){return ['extractDir'=>recoveryResolveTrustedExtractDir($auth)];}
 function recoveryLookupPackageInDatabase($db,$name){return ['packageID'=>2,'package'=>$name];}
-function recoveryLoadPackageFileLogPaths(...$args){return !empty($_POST['no_paths']) ? [] : ['demo/lib/Existing.class.php','demo/lib/Identical.class.php'];}
+function recoveryLoadPackageFileLogPaths(...$args){return !empty($_POST['no_paths']) ? [] : array_merge(['demo/lib/Existing.class.php','demo/lib/Identical.class.php'], $_POST['extra_paths'] ?? []);}
 function recoveryRenderFormModeHiddenFields(...$args){}
 function recoveryRenderActionBar(...$args){}
 function recoveryFaIcon(...$args){return '';}
@@ -196,6 +197,24 @@ echo json_encode(compact('html','alerts','effects','messages'),JSON_THROW_ON_ERR
 
             # A second analysis must still reveal an interrupted update's stale log.
             (lib / 'Missing.class.php').write_bytes(b'missing')
+            # A failed file step can register a new ACP script alongside a changed class.
+            paths = ['demo/acp/partial.php', 'demo/acp/partial.php', 'other/acp/foreign.php',
+                     'demo/acp/../invalid.php', 'demo/acp/example.css', 'demo/config.inc.php']
+            for state in ('match', 'changed'):
+                with self.subTest(extra_script=state):
+                    check = submit(analyze_file_repair=1, log_state=state, extra_paths=paths)
+                    self.assertEqual(check['effects'], [])
+                    self.assertNotIn('name="repair_files[]"', check['html'])
+                    messages = ''.join(check['messages'])
+                    self.assertEqual(messages.count('demo/acp/partial.php'), 1)
+                    self.assertIn('warning', check['alerts'])
+                    self.assertEqual('abweichend' in messages, state == 'changed')
+                    for excluded in paths[2:]:
+                        self.assertNotIn(excluded, messages)
+            with tarfile.open(package / 'files.tar', 'a') as archive:
+                archive.addfile(tarfile.TarInfo('acp/partial.php'))
+            self.assertEqual(submit(analyze_file_repair=1, extra_paths=paths)['alerts'], ['info'])
+
             for state in ('match', 'changed', 'missing', 'invalid', 'unavailable', 'duplicate'):
                 with self.subTest(preview=state):
                     preview = submit(analyze_file_repair=1, log_state=state)

@@ -103,6 +103,8 @@ In der Entwicklungsversion zeigt „Plugin-Dateien reparieren“ auch abweichend
 
 Bei einer erneuten Analyse prüft das Werkzeug auch registrierte PHP-Klassen, die bereits mit dem Archiv übereinstimmen. Eine Warnung kann deshalb auch ohne auswählbare Datei erscheinen. Vergleichen Sie in diesem Fall das Dateiprotokoll mit Ihrer Sicherung. Lassen sich keine registrierten Pfade ermitteln, bleibt der Vergleich offen.
 
+Die Vorschau nennt auch registrierte PHP-Skripte im Ordner `acp/`, die im gewählten Dateiarchiv derselben Anwendung fehlen. Ein Eintrag belegt nur die Registrierung. Prüfen Sie die Paketversion und die Sicherung, bevor Sie daraus auf eine übrig gebliebene Datei schließen. Die Vorschau löscht nichts.
+
 Nach dem Kopieren prüft „Plugin-Dateien reparieren“ jede kopierte PHP-Klasse gegen die SHA-256-Prüfsumme im Dateiprotokoll des Pakets. Eine Warnung nennt die betroffene Datei, wenn die Prüfsumme abweicht oder sich nicht eindeutig prüfen lässt. Das kann nach einem abgebrochenen Update passieren. Vergleichen Sie dann Paketstand, Dateiprotokoll und zusätzliche Dateien mit Ihrer Sicherung. Die Einzelreparatur lässt das Protokoll und zusätzliche Dateien unverändert. Für den separat auswählbaren Bootstrap erfolgt dieser Vergleich nicht.
 
 Laden Sie das Paketarchiv hoch. In der Entwicklungsversion prüft die Dateivorschau des Assistenten die ausgewählten Klassen in den deklarierten Dateiarchiven. Sie zeigt fehlende Quelldateien an und nennt auch den Paket-Bootstrap, wenn dieser synchronisiert wird. Die Vorschau verändert keine Dateien der Installation. Prüfen Sie vor der Ausführung die Auswahl und sichern Sie die betroffenen Dateien. Die Ausführung kann vorhandene Dateien überschreiben.

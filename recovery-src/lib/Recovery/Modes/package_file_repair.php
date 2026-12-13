@@ -6,7 +6,7 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
     $fileRepairUrl = recoveryBuildModeUrl(RECOVERY_MODE_PACKAGE_FILE_REPAIR, $authHash);
     $wcfDir = \rtrim(WCF_DIR, '/\\') . \DIRECTORY_SEPARATOR;
     $liveMissing = recoveryFindMissingBootstrapClasses($wcfDir);
-    $fileChoices = static function (array $payload, ?array &$matchingHashes = null) use ($db, $wcfDir, $liveMissing): array {
+    $fileChoices = static function (array $payload, ?array &$matchingHashes = null, ?array &$unmatchedScripts = null) use ($db, $wcfDir, $liveMissing): array {
         $row = recoveryLookupPackageInDatabase($db, $payload['package']);
         $paths = ($row['package'] ?? null) === $payload['package']
             ? recoveryLoadPackageFileLogPaths($db, WCF_N, (int) $row['packageID'])
@@ -15,6 +15,10 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
         if (!$paths) {
             // Missing package ownership and a failed lookup both leave the log unverified.
             $matchingHashes = null;
+        }
+
+        if ($unmatchedScripts !== null) {
+            $unmatchedScripts = recoveryUnmatchedAcpScripts($payload['roots'], $paths);
         }
 
         return recoveryFileRepairChoices($wcfDir, $payload, $liveMissing, $paths, $matchingHashes);
@@ -111,13 +115,21 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
                 recoveryRenderAlert('error', $body, null, true);
             } else {
                 $matchingHashes = [];
-                $choices = $fileChoices($payload, $matchingHashes);
+                $unmatchedScripts = [];
+                $choices = $fileChoices($payload, $matchingHashes, $unmatchedScripts);
                 $analyzeBody = 'Paket <code>' . \htmlspecialchars((string) ($payload['package'] ?? $packageInput['packageIdentifier'] ?? '')) . '</code>'
                     . ' (Anwendungen: <code>' . \htmlspecialchars(\implode(', ', \array_keys($payload['roots']))) . '</code>)<br>';
                 foreach ($analyzeLog as $line) {
                     $analyzeBody .= \htmlspecialchars($line) . '<br>';
                 }
                 recoveryRenderAlert('info', $analyzeBody, 'Analyse', true);
+                if ($unmatchedScripts) {
+                    $body = 'Diese ACP-Skripte stehen im Dateiprotokoll und fehlen im gewählten Archiv. Prüfen Sie die Paketversion und vergleichen Sie die Einträge mit Ihrer Sicherung. Es wird nichts gelöscht.';
+                    foreach ($unmatchedScripts as $script) {
+                        $body .= '<br><code>' . \htmlspecialchars($script) . '</code>';
+                    }
+                    recoveryRenderAlert('warning', $body, 'ACP-Skripte prüfen', true);
+                }
                 $warnings = [];
                 if ($matchingHashes === null) {
                     recoveryRenderAlert('warning', 'Keine registrierten Dateipfade ermittelt. Das Dateiprotokoll konnte nicht geprüft werden.');
