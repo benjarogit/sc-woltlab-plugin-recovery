@@ -58,9 +58,14 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
                     }
                 }
                 $fileStep = null;
+                $copiedClasses = [];
                 $copied = recoveryRepairMissingPluginFilesFromPayload(
-                    $wcfDir, $payload, \array_values($toRestore), $repairLog, false, $fileStep, $syncBootstrap
+                    $wcfDir, $payload, \array_values($toRestore), $repairLog, false, $fileStep, $syncBootstrap, $copiedClasses
                 );
+                $warnings = recoveryClassFileLogWarnings($db, WCF_N, $payload['package'], $copiedClasses);
+                if ($warnings) {
+                    $repairLog = \array_merge($repairLog, $warnings);
+                }
                 $deletedFiles = 0;
                 if ($copied !== []) {
                     $deletedFiles = clearCompiledTemplates();
@@ -72,10 +77,13 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
                 foreach ($repairLog as $line) {
                     $logBody .= '• ' . \htmlspecialchars($line) . '<br>';
                 }
+                if ($copied !== []) {
+                    $logBody .= '<br>Das Dateiprotokoll bleibt unverändert. Prüfen Sie nach einem abgebrochenen Update auch zusätzliche Dateien und den Paketstand.<br>';
+                }
                 $logBody .= '<br><strong>Bitte ACP erneut testen.</strong>';
                 $complete = !empty($fileStep['complete']);
-                recoveryRenderAlert($complete ? 'success' : 'warning', $logBody,
-                    $complete ? 'Ausgewählte Dateien kopiert' : 'Dateien nicht vollständig kopiert', true);
+                recoveryRenderAlert($complete && !$warnings ? 'success' : 'warning', $logBody,
+                    $complete ? ($warnings ? 'Dateien kopiert, Dateiprotokoll prüfen' : 'Ausgewählte Dateien kopiert') : 'Dateien nicht vollständig kopiert', true);
                 recoveryRenderActionBar([
                     '<a href="' . \htmlspecialchars(recoveryHomeUrl($authHash)) . '" class="button buttonPrimary">' . recoveryFaIcon(16, 'house') . ' Zurück zum Start</a>',
                 ]);

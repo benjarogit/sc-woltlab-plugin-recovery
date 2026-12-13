@@ -8455,11 +8455,55 @@ function recoveryFileRepairChoices(string $wcfDir, array $payload, array $missin
 }
 
 /**
+ * @param array<string,string> $classes Copied application/path => local destination
+ * @return list<string>
+ */
+function recoveryClassFileLogWarnings(object $db, int $wcfN, string $package, array $classes): array
+{
+    if (!$classes) {
+        return [];
+    }
+
+    $hashes = [];
+    try {
+        $owner = recoveryLookupPackageInDatabase($db, $package);
+        if (($owner['package'] ?? null) === $package && (int) $owner['packageID'] > 0) {
+            $sql = "SELECT application, filename, sha256 FROM wcf{$wcfN}_package_installation_file_log WHERE packageID = ?";
+            $statement = $db->prepareStatement($sql);
+            $statement->execute([(int) $owner['packageID']]);
+            while ($row = $statement->fetchArray()) {
+                $path = $row['application'] . '/' . \ltrim(\str_replace('\\', '/', $row['filename']), '/');
+                if (isset($classes[$path])) {
+                    $hashes[$path] = \array_key_exists($path, $hashes) ? null : $row['sha256'];
+                }
+            }
+        }
+    } catch (\Throwable $ignored) {
+        // Older schemas or an incomplete query cannot establish a match.
+        $hashes = [];
+    }
+
+    $warnings = [];
+    foreach ($classes as $path => $destination) {
+        $expected = $hashes[$path] ?? null;
+        $actual = @\hash_file('sha256', $destination, true);
+        if (!\is_string($expected) || \strlen($expected) !== 32 || $actual === false) {
+            $warnings[] = 'Dateiprotokoll nicht prüfbar für ' . $path;
+        } elseif (!\hash_equals($expected, $actual)) {
+            $warnings[] = 'Prüfsumme im Dateiprotokoll abweichend für ' . $path;
+        }
+    }
+
+    return $warnings;
+}
+
+/**
  * Kopiert fehlende Klassen + Bootstrap aus Paket-Payload ins Installationsverzeichnis.
  *
  * @param array{package: string, roots: array<string, string>} $payload
  * @param list<string> $missingClasses
  * @param array{detail: string, complete: bool}|null $fileStep
+ * @param array<string,string>|null $copiedClasses Local destinations for the standalone log check
  * @return list<string> relative Pfade der kopierten Dateien
  */
 function recoveryRepairMissingPluginFilesFromPayload(
@@ -8469,9 +8513,11 @@ function recoveryRepairMissingPluginFilesFromPayload(
     array &$log,
     bool $dryRun = false,
     ?array &$fileStep = null,
-    bool $syncBootstrap = true
+    bool $syncBootstrap = true,
+    ?array &$copiedClasses = null
 ): array {
     $copied = [];
+    $copiedClasses = [];
     $matched = 0;
     $bootstrap = null;
     $wcfRoot = \rtrim($wcfDir, '/\\') . \DIRECTORY_SEPARATOR;
@@ -8519,6 +8565,7 @@ function recoveryRepairMissingPluginFilesFromPayload(
         if (@\copy($src, $dest)) {
             ++$matched;
             $copied[] = $rel;
+            $copiedClasses[$application . '/' . $rel] = $dest;
             $log[] = 'Kopiert: ' . $map['application'] . '/' . $rel;
         } else {
             $log[] = 'Kopieren fehlgeschlagen: ' . $dest;

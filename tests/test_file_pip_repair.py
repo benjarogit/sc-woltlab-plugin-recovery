@@ -21,6 +21,7 @@ FUNCTIONS = (
     "recoveryExtractPackageInstructionTars",
     "recoveryClassNameToLibRelativePath",
     "recoveryFileRepairChoices",
+    "recoveryClassFileLogWarnings",
     "recoveryRepairMissingPluginFilesFromPayload",
     "recoveryDiscoverFileInstructionTarsFromPackageXml",
     "recoveryExtractPayloadRootForTar",
@@ -66,7 +67,28 @@ class FilePipRepairTests(unittest.TestCase):
 define('WCF_DIR', $argv[1].'/site/');
 define('WCF_N', 1);
 define('RECOVERY_MODE_PACKAGE_FILE_REPAIR', 'files');
-$mode='files'; $authHash=''; $db=null; $effects=[]; $alerts=[];
+$mode='files'; $authHash=''; $effects=[]; $alerts=[]; $messages=[];
+$db=new class {
+    private array $rows=[];
+    function prepareStatement($sql){
+        if (!str_contains($sql, 'SELECT application, filename, sha256 FROM wcf1_package_installation_file_log WHERE packageID = ?')) {
+            throw new Exception('Unexpected query');
+        }
+        return $this;
+    }
+    function execute($args){
+        if ($args !== [2]) throw new Exception('Unexpected package');
+        $state=$_POST['log_state'] ?? 'match';
+        if ($state==='unavailable') throw new Exception('private database details');
+        $hash=hash('sha256', $state==='changed' ? 'changed' : 'original', true);
+        $this->rows=[['application'=>'other','filename'=>'lib/Existing.class.php','sha256'=>hash('sha256','original',true)]];
+        if ($state==='duplicate') $this->rows[]=['application'=>'demo','filename'=>'lib/Existing.class.php','sha256'=>$hash];
+        if ($state!=='missing') {
+            $this->rows[]=['application'=>'demo','filename'=>'lib/Existing.class.php','sha256'=>$state==='invalid' ? 'bad' : $hash];
+        }
+    }
+    function fetchArray(){return array_shift($this->rows);}
+};
 function recoveryBuildModeUrl(...$args){return '';}
 function recoveryHomeUrl(...$args){return '';}
 function recoveryWasPostTruncated(){return false;}
@@ -78,7 +100,7 @@ function recoveryLoadPackageFileLogPaths(...$args){return ['demo/lib/Existing.cl
 function recoveryRenderFormModeHiddenFields(...$args){}
 function recoveryRenderActionBar(...$args){}
 function recoveryFaIcon(...$args){return '';}
-function recoveryRenderAlert($type,$body,...$args){$GLOBALS['alerts'][]=$type;}
+function recoveryRenderAlert($type,$body,...$args){$GLOBALS['alerts'][]=$type;$GLOBALS['messages'][]=$body;}
 function clearCompiledTemplates(){$GLOBALS['effects'][]='cache';return 0;}
 function recoveryEnsureOptionConstantFallbacks(...$args){$GLOBALS['effects'][]='options';}
 function recoveryCleanupUploadWorkspace(){$GLOBALS['effects'][]='clean';}
@@ -86,7 +108,7 @@ $_POST=json_decode($argv[3],true,flags:JSON_THROW_ON_ERROR);
 ob_start();
 include $argv[2];
 $html=ob_get_clean();
-echo json_encode(compact('html','alerts','effects'),JSON_THROW_ON_ERROR);
+echo json_encode(compact('html','alerts','effects','messages'),JSON_THROW_ON_ERROR);
 '''
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -142,6 +164,18 @@ echo json_encode(compact('html','alerts','effects'),JSON_THROW_ON_ERROR);
             self.assertEqual(failed['alerts'], ['warning'])
             self.assertEqual(failed['effects'], [])
             self.assertEqual(existing.read_bytes(), b'changed')
+            for state in ('changed', 'missing', 'invalid', 'unavailable', 'duplicate'):
+                with self.subTest(state=state):
+                    existing.write_bytes(b'changed')
+                    result = submit(confirm_file_repair=1, repair_files=[changed[0]], log_state=state)
+                    self.assertEqual(existing.read_bytes(), b'original')
+                    self.assertEqual(result['alerts'], ['warning'])
+                    message, = result['messages']
+                    self.assertIn('demo/lib/Existing.class.php', message)
+                    self.assertIn('Dateiprotokoll', message)
+                    self.assertIn('abweichend' if state == 'changed' else 'nicht prüfbar', message)
+                    self.assertNotIn('private database details', message)
+            existing.write_bytes(b'changed')
             repaired = submit(confirm_file_repair=1, repair_files=[changed[0]])
             self.assertEqual(repaired['alerts'], ['success'])
             self.assertEqual(repaired['effects'], ['cache', 'clean'])

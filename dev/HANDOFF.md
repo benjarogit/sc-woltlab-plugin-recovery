@@ -1,5 +1,11 @@
 # Übergabe: Plugin Recovery
 
+## Dateiprotokoll nach einer Einzelreparatur – 13. Dezember 2026
+
+[Issue #11](https://github.com/benjarogit/sc-woltlab-plugin-recovery/issues/11) ergänzt die Einzelauswahl in [PR #10](https://github.com/benjarogit/sc-woltlab-plugin-recovery/pull/10). Kopierte Klassen werden anhand von Paket, Anwendung und Dateiname geprüft. Eine abweichende binäre SHA-256-Prüfsumme oder ein fehlender, mehrdeutiger oder unlesbarer Nachweis erzeugt eine Warnung. Keine Änderungen an Dateiprotokoll, Nummernfolgen oder zusätzlichen Dateien.
+
+Vier zuvor grüne Fehlersituationen im Einzelmodus reproduziert, anschließend auch Doppelteinträge geprüft. PHP 8.5.13, Syntax und 29 Offline-Tests einschließlich Prüfbuild bestanden. PHP 8.6.0 und WCF 6.3.0 dev 1 im isolierten Versuch. Vergleich der wiederhergestellten Klasse mit den gesicherten Protokollzeilen über einen Testadapter ergab Übereinstimmung vor dem Update, Abweichung nach Abbruch und Übereinstimmung nach Wiederherstellung. Die native Datenbankabfrage bestätigte die reparierte Klasse und warnte bei fehlendem Paket. Offen bleiben die vollständige Rückführung, die Webabnahme, CI und Review. Kein Release.
+
 ## Einzelauswahl der Dateireparatur – 12. Dezember 2026
 
 [Issue #9](https://github.com/benjarogit/sc-woltlab-plugin-recovery/issues/9) baut auf PR #8 auf. Vorher löste eine leere Auswahl Reparaturschritte aus. Der Einzelmodus vergleicht jetzt auch vorhandene Klassen mit dem Dateiprotokoll des passenden Pakets. Abweichende Dateien benötigen eine bewusste Auswahl. Paket, Pfad und beide Dateistände werden beim Bestätigen erneut geprüft. Die Nachprüfung hat den automatischen Eingriff in die Optionsdatei aufgedeckt. Er entfällt im Einzelmodus. Der Test prüft die verbleibenden Folgeschritte.
