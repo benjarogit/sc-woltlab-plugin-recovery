@@ -46,7 +46,9 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
                 }
                 recoveryRenderAlert('error', $body, null, true);
             } else {
-                $choices = $fileChoices($payload);
+                $matchingHashes = [];
+                $unmatchedScripts = [];
+                $choices = $fileChoices($payload, $matchingHashes, $unmatchedScripts);
                 $selection = $_POST['repair_files'] ?? [];
                 $toRestore = [];
                 $syncBootstrap = false;
@@ -71,7 +73,15 @@ if ($mode === RECOVERY_MODE_PACKAGE_FILE_REPAIR) {
                 $copied = recoveryRepairMissingPluginFilesFromPayload(
                     $wcfDir, $payload, \array_values($toRestore), $repairLog, false, $fileStep, $syncBootstrap, $copiedClasses
                 );
-                $warnings = recoveryClassFileLogWarnings($db, WCF_N, $payload['package'], $copiedClasses);
+                $warnings = recoveryClassFileLogWarnings(
+                    $db, WCF_N, $payload['package'], $copiedClasses, $matchingHashes ?? []
+                );
+                if ($matchingHashes === null) {
+                    $warnings[] = 'Keine registrierten Dateipfade ermittelt. Das Dateiprotokoll konnte nicht geprüft werden.';
+                }
+                foreach ($unmatchedScripts as $script) {
+                    $warnings[] = 'ACP-Skript im Dateiprotokoll, aber nicht im gewählten Archiv: ' . $script;
+                }
                 if ($warnings) {
                     $repairLog = \array_merge($repairLog, $warnings);
                 }

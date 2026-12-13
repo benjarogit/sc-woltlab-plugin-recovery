@@ -103,7 +103,7 @@ In the development version, “Repair plugin files” also lists modified classe
 
 When you repeat the analysis, the tool also checks registered PHP classes that already match the archive. A warning can therefore appear even when there is no file to select. Compare the file log with your backup. If no registered paths can be determined, the log remains unverified. The comparison includes mixed-case directories such as `lib/system/gridView/`. The case must match the package.
 
-The preview also lists registered PHP scripts under `acp/` missing from the selected file archive for the same application. A log entry alone does not establish that the file is still on disk. Check the package version and backup before treating it as a leftover. The preview deletes nothing.
+The preview also lists registered PHP scripts under `acp/` missing from the selected file archive for the same application. A log entry alone does not establish that the file is still on disk. Check the package version and backup before treating it as a leftover. The preview deletes nothing. Even after a successful individual repair, the result still flags registered ACP scripts missing from the archive and file log discrepancies for classes already matching the archive. Check these entries against your backup.
 
 After copying, “Repair plugin files” checks each copied PHP class against the SHA-256 digest in the package file log. A warning identifies each file whose digest differs or cannot be verified unambiguously. This can happen after an interrupted update. Compare the package version, file log and any additional files with your backup. The individual repair leaves the log and extra files untouched. The separately selectable bootstrap is outside this check.
 

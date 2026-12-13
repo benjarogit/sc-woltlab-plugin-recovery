@@ -8491,11 +8491,16 @@ function recoveryFileRepairChoices(
 
 /**
  * @param array<string,string> $classes Copied application/path => local destination
+ * @param array<string,string> $actualHashes Binary digests of classes already matching the archive
  * @return list<string>
  */
-function recoveryClassFileLogWarnings(object $db, int $wcfN, string $package, array $classes): array
-{
-    $actualHashes = [];
+function recoveryClassFileLogWarnings(
+    object $db,
+    int $wcfN,
+    string $package,
+    array $classes,
+    array $actualHashes = []
+): array {
     foreach ($classes as $path => $destination) {
         $actualHashes[$path] = @\hash_file('sha256', $destination, true);
     }

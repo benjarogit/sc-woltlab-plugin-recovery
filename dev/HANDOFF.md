@@ -1,4 +1,10 @@
 # Übergabe: Plugin Recovery
+## 13. Dezember 2026 · Warnungen nach der Kopierauswahl (#11)
+
+Die Bestätigung konnte trotz eines zusätzlich registrierten ACP-Skripts Erfolg melden. Bei einer gleichzeitigen Prüfsummenabweichung fehlte der Skripthinweis. Auch eine abweichende Protokollzeile einer anderen, bereits zum Archiv passenden Klasse blieb ungenannt. Drei Fehler im bestehenden Dialogtest vor der Korrektur reproduziert. Die Bestätigung ermittelt beide Arten von Hinweisen erneut. Die Kopierauswahl bleibt unverändert.
+
+PHP-Syntax und 30 Offline-Tests bestanden. qa63-recovery11-confirm1 prüfte den Bestätigungszweig unter PHP 8.6.0 und WCF 6.3.0 dev 1 mit dem ursprünglichen Archiv, einer temporären Tabelle mit 196 Protokolleinträgen und zwei Dateien aus der Abbruchsicherung in einem temporären Verzeichnis. Genau eine Klasse kopiert, Skript unverändert, je ein Hinweis für Skript und Prüfsumme. Upload, Darstellung und Cachebereinigung simuliert. Kein vollständiger Rollback. Webdialog, Review und Freigabe offen.
+
 ## 13. Dezember 2026 · Klassennamen mit gemischter Schreibweise (#12)
 
 Bei bda80a8 fehlten zwei Klassen unter lib/system/gridView im Dateivergleich. Die Vorschau und die Erkennung von Bootstrap-Referenzen behalten jetzt die Schreibweise der Namespace-Segmente bei. Vorhandene Klassen ohne Eintrag im Dateiprotokoll bleiben von der Auswahl ausgeschlossen.

@@ -122,7 +122,7 @@ $db=new class {
         if ($state==='unavailable') throw new Exception('private database details');
         $hash=hash('sha256', $state==='changed' ? 'changed' : 'original', true);
         $this->rows=[['application'=>'other','filename'=>'lib/Existing.class.php','sha256'=>hash('sha256','original',true)]];
-        $this->rows[]=['application'=>'demo','filename'=>'lib/Identical.class.php','sha256'=>hash('sha256','same',true)];
+        $this->rows[]=['application'=>'demo','filename'=>'lib/Identical.class.php','sha256'=>hash('sha256',$state==='other_changed' ? 'stale' : 'same',true)];
         if ($state==='duplicate') $this->rows[]=['application'=>'demo','filename'=>'lib/Existing.class.php','sha256'=>$hash];
         if ($state!=='missing') {
             $this->rows[]=['application'=>'demo','filename'=>'lib/Existing.class.php','sha256'=>$state==='invalid' ? 'bad' : $hash];
@@ -216,6 +216,24 @@ echo json_encode(compact('html','alerts','effects','messages'),JSON_THROW_ON_ERR
                     self.assertIn('Dateiprotokoll', message)
                     self.assertIn('abweichend' if state == 'changed' else 'nicht prüfbar', message)
                     self.assertNotIn('private database details', message)
+            # The confirmation must retain the script warning even after a successful copy.
+            for state in ('match', 'changed'):
+                with self.subTest(remaining_script=state):
+                    existing.write_bytes(b'changed')
+                    paths = ['demo/acp/partial.php', 'demo/acp/partial.php', 'other/acp/foreign.php']
+                    result = submit(confirm_file_repair=1, repair_files=[changed[0]],
+                                    log_state=state, extra_paths=paths)
+                    self.assertEqual(existing.read_bytes(), b'original')
+                    self.assertEqual(result['alerts'], ['warning'])
+                    message, = result['messages']
+                    self.assertEqual(message.count(paths[0]), 1)
+                    self.assertNotIn(paths[2], message)
+                    self.assertEqual('abweichend' in message, state == 'changed')
+            existing.write_bytes(b'changed')
+            other = submit(confirm_file_repair=1, repair_files=[changed[0]], log_state='other_changed')
+            self.assertEqual(other['alerts'], ['warning'])
+            self.assertIn('demo/lib/Identical.class.php', other['messages'][0])
+            self.assertEqual((lib / 'Identical.class.php').read_bytes(), b'same')
             existing.write_bytes(b'changed')
             repaired = submit(confirm_file_repair=1, repair_files=[changed[0]])
             self.assertEqual(repaired['alerts'], ['success'])
