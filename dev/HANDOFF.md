@@ -1,4 +1,9 @@
 # Übergabe: Plugin Recovery
+## 13. Dezember 2026 · Klassennamen mit gemischter Schreibweise (#12)
+
+Bei bda80a8 fehlten zwei Klassen unter lib/system/gridView im Dateivergleich. Die Vorschau und die Erkennung von Bootstrap-Referenzen behalten jetzt die Schreibweise der Namespace-Segmente bei. Vorhandene Klassen ohne Eintrag im Dateiprotokoll bleiben von der Auswahl ausgeschlossen.
+
+Regression mit neutraler Beispielklasse vor der Änderung fehlgeschlagen. Danach bestanden PHP-Syntaxprüfung und 30 Offline-Tests. Der PHP-8.6-Dialogtest mit gesicherten Protokollzeilen erfasste in drei Zuständen jeweils 153 von 153 Klassen statt 151. Nur der Zwischenstand zeigte die beiden erwarteten Hinweise auf eine geänderte Prüfsumme und ein zusätzliches Skript. Keine Kopieroption für identische Dateien. Browserprüfung, vollständige Rückführung und Review bleiben offen.
 
 ## 13. Dezember 2026 · Zusätzliche ACP-Skripte (#11)
 

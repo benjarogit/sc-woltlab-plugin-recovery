@@ -101,7 +101,7 @@ Cleans orphaned `wcf_package_installation_queue` and `wcf_application` entries.
 
 In the development version, “Repair plugin files” also lists modified classes recorded in the package file log. Missing files are preselected. Select existing files explicitly to overwrite them. You can select the package bootstrap separately. An empty or stale selection copies nothing. Use a trusted archive of the intended version. This repair leaves the options file unchanged.
 
-When you repeat the analysis, the tool also checks registered PHP classes that already match the archive. A warning can therefore appear even when there is no file to select. Compare the file log with your backup. If no registered paths can be determined, the log remains unverified.
+When you repeat the analysis, the tool also checks registered PHP classes that already match the archive. A warning can therefore appear even when there is no file to select. Compare the file log with your backup. If no registered paths can be determined, the log remains unverified. The comparison includes mixed-case directories such as `lib/system/gridView/`. The case must match the package.
 
 The preview also lists registered PHP scripts under `acp/` missing from the selected file archive for the same application. A log entry alone does not establish that the file is still on disk. Check the package version and backup before treating it as a leftover. The preview deletes nothing.
 

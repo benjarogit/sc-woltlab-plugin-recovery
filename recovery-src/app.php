@@ -7867,7 +7867,7 @@ function recoveryExtractPackageInstructionTars(string $extractDir, array &$log):
 function recoveryClassNameToLibRelativePath(string $className): ?array
 {
     $className = \ltrim($className, '\\');
-    if (!\preg_match('/^[a-z][a-z0-9_\\\\]*\\\\[A-Za-z][A-Za-z0-9_]+$/', $className)) {
+    if (!\preg_match('/^[a-z][a-z0-9_]*(?:\\\\[A-Za-z0-9_]+)*\\\\[A-Za-z][A-Za-z0-9_]+$/D', $className)) {
         return null;
     }
 
@@ -7899,7 +7899,7 @@ function recoveryCollectBootstrapReferencedClasses(string $wcfDir): array
             continue;
         }
         if (!\preg_match_all(
-            '/\\\\?([a-z][a-z0-9_\\\\]*\\\\[A-Za-z][A-Za-z0-9_]+)::class/',
+            '/(?<![A-Za-z0-9_\\\\])([A-Za-z0-9_\\\\]+)::class/',
             $content,
             $matches
         )) {
@@ -7907,7 +7907,7 @@ function recoveryCollectBootstrapReferencedClasses(string $wcfDir): array
         }
         foreach ($matches[1] as $raw) {
             $cn = \ltrim(\str_replace('\\\\', '\\', (string) $raw), '\\');
-            if ($cn !== '') {
+            if (recoveryClassNameToLibRelativePath($cn) !== null) {
                 $classes[$cn] = true;
             }
         }

@@ -20,6 +20,7 @@ FUNCTIONS = (
     "recoveryExtractUndefinedConstantsFromLog",
     "recoveryExtractPackageInstructionTars",
     "recoveryClassNameToLibRelativePath",
+    "recoveryCollectBootstrapReferencedClasses",
     "recoveryUnmatchedAcpScripts",
     "recoveryFileRepairChoices",
     "recoveryClassFileLogWarnings",
@@ -62,6 +63,43 @@ def tar_file(path, name, content):
 
 
 class FilePipRepairTests(unittest.TestCase):
+    def test_mixed_case_namespace_in_bootstrap_and_registered_paths(self):
+        source = (ROOT / 'recovery-src/app.php').read_text()
+        name = r'demo\system\gridView\admin\ExampleGridView'
+        relative = 'lib/system/gridView/admin/ExampleGridView.class.php'
+        program = php_recovery_functions(source) + r'''
+[$file, $root, $class, $relative] = $argv;
+$payload = ['package'=>'com.example.demo', 'roots'=>['demo'=>$root.'/package']];
+$logged = ['demo/'.$relative];
+$matching = [];
+$changed = recoveryFileRepairChoices($root, $payload, [], $logged, $matching);
+$unowned = recoveryFileRepairChoices($root, $payload, [], []);
+$invalid = [];
+foreach (['Demo\system\Example', 'demo\..\Example', 'demo\sys/tem\Example', "demo\\system\\Example\n"] as $bad) {
+    $invalid[] = recoveryClassNameToLibRelativePath($bad);
+}
+echo json_encode([recoveryClassNameToLibRelativePath($class),
+    recoveryCollectBootstrapReferencedClasses($root), array_values($changed),
+    $unowned, $invalid]);
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            bootstrap = root / 'lib/bootstrap/demo.php'
+            bootstrap.parent.mkdir(parents=True)
+            bootstrap.write_text('<?php return [\\' + name + '::class, ' + name + '::class];')
+            for directory, value in [('demo', 'changed'), ('package', 'original')]:
+                path = root / directory / relative
+                path.parent.mkdir(parents=True)
+                path.write_text(value)
+            result = subprocess.run(['php', '-r', program, folder, name, relative],
+                                    capture_output=True, check=True, text=True, timeout=10)
+        mapping, classes, choices, unowned, invalid = json.loads(result.stdout)
+        self.assertEqual(mapping, {'application': 'demo', 'relative': relative})
+        self.assertEqual(classes, [name])
+        self.assertEqual(choices, [{'class': name, 'path': 'demo/' + relative, 'missing': False}])
+        self.assertEqual(unowned, [])
+        self.assertEqual(invalid, [None] * 4)
+
     def test_explicit_file_repair_selection(self):
         source = (ROOT / 'recovery-src/app.php').read_text()
         mode = ROOT / 'recovery-src/lib/Recovery/Modes/package_file_repair.php'
