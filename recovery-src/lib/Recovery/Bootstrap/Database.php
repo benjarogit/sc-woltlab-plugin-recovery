@@ -98,6 +98,32 @@ function recoveryInjectDatabaseIntoWcf(\wcf\system\database\Database $db): void
 {
     $reflection = new \ReflectionClass(\wcf\system\WCF::class);
     $property = $reflection->getProperty('dbObj');
-    $property->setAccessible(true);
     $property->setValue(null, $db);
+}
+
+function recoveryDefineMinimalWcfConstants(): void
+{
+    if (\defined('CACHE_SOURCE_TYPE')) {
+        return;
+    }
+
+    if (\defined('WCF_DIR') && \is_file(WCF_DIR . 'options.inc.php')) {
+        require_once WCF_DIR . 'options.inc.php';
+    }
+
+    if (!\defined('CACHE_SOURCE_TYPE')) {
+        \define('CACHE_SOURCE_TYPE', 'disk');
+    }
+}
+
+/**
+ * Minimaler WCF-Hilfsfunktionen-Stub-Pfad (ohne global.php / core.functions.php).
+ * Database::prepareStatement() ruft bei ENABLE_PRODUCTION_DEBUG_MODE \wcf\getRequestId() auf –
+ * wird durch frühes ENABLE_PRODUCTION_DEBUG_MODE=false in recoveryBootstrapDatabase() vermieden.
+ */
+function recoveryDefineMinimalWcfFunctions(): void
+{
+    if (!\defined('ENABLE_PRODUCTION_DEBUG_MODE')) {
+        \define('ENABLE_PRODUCTION_DEBUG_MODE', false);
+    }
 }

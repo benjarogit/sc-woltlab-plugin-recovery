@@ -1,4 +1,13 @@
 # Übergabe: Plugin Recovery
+
+## 15. Dezember 2026 · Dateiprotokoll nach Updateabbruch (#11)
+
+Der lokale Einstieg file-log.php nutzt den gemeinsamen Datenbankstart. Vorher- und Fehlerbestand getrennt mit capture erfassen. Nach der Klassenreparatur und separater Klärung der Warteschlange preview und erst nach Kontrolle restore verwenden. Aufruf und Grenzen stehen in beiden READMEs. Im Webdialog bleibt es bei der Warnung.
+
+qa63-recovery228 · Die erste Gegenprobe erkannte ein schon vorher vorhandenes unregistriertes Skript. Die Vorschau lehnt den Fall jetzt ab. PHP-Syntax und 32 lokale Tests einschließlich temporärem Paketbau bestanden. PHP 8.6.0 mit dem nativen Datenbankadapter und isolierten MariaDB-10.11.19-Tabellen bestätigte den Weg von 195 auf 196 und zurück auf 195 Einträge. Eine Klasse aus dem Archiv korrigiert, 168 Registrierungen wiederhergestellt, ein zusätzliches Skript in Quarantäne. Fremde Zeile und Nummernfolge unverändert. Ein absichtlich fehlgeschlagenes DELETE führte zum Rollback. Ein simulierter Fehler nach der Verschiebung stellte das Skript zurück.
+
+Offen bleiben ein vollständiger Live-Durchgang einschließlich Paketverwaltung und Nutzdaten, unabhängiges Review und die Prüfungen am jeweiligen PR-Stand. Bei Prozessabbruch oder unklarem Commit Quarantäne getrennt prüfen. Kein Release.
+
 ## 15. Dezember 2026 · Fehlende registrierte Klassen (#13)
 
 Die Vorschau erfasst registrierte Klassen auch ohne Verweis im Bootstrap, wenn die Datei im Paketarchiv vorhanden ist und lokal fehlt. Vor der Bestätigung wird die Auswahl erneut berechnet. Eine inzwischen angelegte Datei bleibt erhalten.

@@ -3,6 +3,7 @@
     "minStubVersion": "2.7.12",
     "package": "recovery-tool",
     "contents": [
+        "file-log.php — Lokale Prüfung und Wiederherstellung des Dateiprotokolls",
         "app.php — Router, Recovery-Logik und ACP-Oberfläche",
         "bootstrap.php, paths.php, version.php — Bootstrap und Version",
         "lib/Recovery/Modes/ — PHP-Modi (Start, Wizard, Plugin entfernen, System-Check, Datensicherung, …)",

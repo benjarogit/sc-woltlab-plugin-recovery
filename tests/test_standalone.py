@@ -62,6 +62,8 @@ class StandaloneBuildTests(unittest.TestCase):
         with tarfile.open(artifact) as archive:
             names = archive.getnames()
             self.assertIn('app.php', names)
+            self.assertIn('file-log.php', names)
+            self.assertIn('lib/Recovery/FileLog.php', names)
             self.assertIn('bootstrap.php', names)
             self.assertIn('lib/Recovery/Modes/acp_repair.php', names)
             self.assertTrue(all(not n.startswith(('/', './')) and '..' not in Path(n).parts for n in names))

@@ -115,6 +115,37 @@ The summary lists classes and the package bootstrap separately. A missing reques
 
 ---
 
+### File log after an interrupted update (development version)
+
+This optional step requires shell access in the Suite directory. Keep the site in maintenance mode during repair and prevent concurrent writes. Back up the entire database and all files before the update and again after any interruption. Set `PRIVATE` to the absolute path of a fresh private directory outside the web root on the same filesystem, with mode 0700. Substitute your package identifier.
+
+Capture the working state before the update. Keep each output separately. Use only unmodified inventories from trusted backups of the same installation.
+
+```sh
+umask 077
+php recovery-tool/file-log.php capture com.example.demo > "$PRIVATE/before.json"
+```
+
+If the update fails, capture the failed state before attempting any repair. Stop if files and registrations already disagree.
+
+```sh
+php recovery-tool/file-log.php capture com.example.demo > "$PRIVATE/failed.json"
+```
+
+Restore the original package files. Leave any newly added ACP script in place. Check the package version and resolve pending installations separately. Preview requires an empty installation queue and an InnoDB file log.
+
+```sh
+php recovery-tool/file-log.php preview "$PRIVATE/before.json" "$PRIVATE/failed.json" "$PRIVATE"
+```
+
+Review every proposed path and the quarantine location. If everything matches, set `CONFIRMATION` to the `confirmation` value from this preview. It binds the inputs but cannot authenticate their origin.
+
+```sh
+php recovery-tool/file-log.php restore "$PRIVATE/before.json" "$PRIVATE/failed.json" "$PRIVATE" "$CONFIRMATION"
+```
+
+The tool restores hashes and timestamps in a transaction. It can quarantine at most one unchanged extra PHP script directly under an application's `acp/` directory. The file move is outside the database transaction. If the process stops or the commit outcome is unclear, check quarantine and the database before retrying. Compare the package version, data and functionality with the backup afterwards. Sequence counters remain unchanged.
+
 ## Security
 
 - **Delete immediately after use** — full database access

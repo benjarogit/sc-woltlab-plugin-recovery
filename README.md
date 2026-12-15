@@ -115,6 +115,37 @@ Die Übersicht zählt Klassen und den Paket-Bootstrap getrennt. Fehlt eine angef
 
 ---
 
+### Dateiprotokoll nach einem abgebrochenen Update (Entwicklungsversion)
+
+Dieser optionale Schritt benötigt lokalen Shell-Zugriff im Suite-Verzeichnis. Halten Sie die Website während der Reparatur im Wartungsmodus und verhindern Sie parallele Schreibzugriffe. Sichern Sie vor dem Update und nach einem Abbruch jeweils Datenbank und Dateien vollständig. Setzen Sie `PRIVATE` auf ein neues privates Verzeichnis mit absolutem Pfad außerhalb des Webroots, Modus 0700 und auf demselben Dateisystem. Ersetzen Sie die Paketkennung im Beispiel.
+
+Erfassen Sie den funktionierenden Stand vor dem Update. Bewahren Sie jede Ausgabe getrennt auf. Verwenden Sie nur eigene, unveränderte Bestände derselben Installation aus vertrauenswürdigen Sicherungen.
+
+```sh
+umask 077
+php recovery-tool/file-log.php capture com.example.demo > "$PRIVATE/before.json"
+```
+
+Bei einem Abbruch erfassen Sie den Fehlerstand vor jeder Reparatur. Wenn Dateien und Protokoll schon zu diesem Zeitpunkt voneinander abweichen, brechen Sie den Vorgang ab.
+
+```sh
+php recovery-tool/file-log.php capture com.example.demo > "$PRIVATE/failed.json"
+```
+
+Stellen Sie die ursprünglichen Paketdateien wieder her. Lassen Sie ein neu hinzugekommenes ACP-Skript zunächst unverändert. Prüfen Sie die Paketversion und klären Sie die Installationswarteschlange separat. Die Vorschau verlangt eine leere Warteschlange und ein InnoDB-Dateiprotokoll.
+
+```sh
+php recovery-tool/file-log.php preview "$PRIVATE/before.json" "$PRIVATE/failed.json" "$PRIVATE"
+```
+
+Kontrollieren Sie alle angebotenen Pfade und das Quarantäneziel. Bei Übereinstimmung setzen Sie `CONFIRMATION` auf den Wert von `confirmation` aus dieser Vorschau. Die Bestätigung bindet die Eingaben, bestätigt aber nicht deren Herkunft.
+
+```sh
+php recovery-tool/file-log.php restore "$PRIVATE/before.json" "$PRIVATE/failed.json" "$PRIVATE" "$CONFIRMATION"
+```
+
+Das Werkzeug stellt Prüfsummen und Zeitstempel in einer Transaktion wieder her. Es kann höchstens ein zusätzliches, unverändertes PHP-Skript unmittelbar unter `acp/` einer Anwendung in Quarantäne verschieben. Die Dateiverschiebung liegt außerhalb der Datenbanktransaktion. Nach einem Prozessabbruch oder unklarem Commit prüfen Sie die Quarantäne und die Datenbank vor jedem weiteren Versuch. Vergleichen Sie danach Paketstand, Nutzdaten und Funktionen mit der Sicherung. Nummernfolgen bleiben unverändert.
+
 ## Sicherheit
 
 - **Sofort nach Gebrauch löschen** — voller Datenbankzugriff
