@@ -1,6 +1,7 @@
 """Exercise Recovery's file-only wizard with local, owned package fixtures."""
 
 import io
+import itertools
 import json
 import re
 import subprocess
@@ -139,9 +140,9 @@ function recoveryResolvePackageInputFromRequest($auth){return ['extractDir'=>rec
 function recoveryLookupPackageInDatabase($db,$name){return ['packageID'=>2,'package'=>$name];}
 function recoveryLoadPackageFileLogPaths(...$args){return !empty($_POST['no_paths']) ? [] : array_merge(['demo/lib/Existing.class.php','demo/lib/Identical.class.php'], $_POST['extra_paths'] ?? []);}
 function recoveryRenderFormModeHiddenFields(...$args){}
-function recoveryRenderActionBar(...$args){}
-function recoveryFaIcon(...$args){return '';}
-function recoveryRenderAlert($type,$body,...$args){$GLOBALS['alerts'][]=$type;$GLOBALS['messages'][]=$body;}
+function recoveryGetSetupAssets(){return ['usesCompiledAcpStyle'=>$GLOBALS['argv'][4]==='native'];}
+require dirname($argv[2]).'/../Ui/RecoveryIcons.php';
+require dirname($argv[2]).'/../Ui/RecoveryUi.php';
 function clearCompiledTemplates(){$GLOBALS['effects'][]='cache';return 0;}
 function recoveryEnsureOptionConstantFallbacks(...$args){$GLOBALS['effects'][]='options';}
 function recoveryCleanupUploadWorkspace(){$GLOBALS['effects'][]='clean';}
@@ -149,6 +150,12 @@ $_POST=json_decode($argv[3],true,flags:JSON_THROW_ON_ERROR);
 ob_start();
 include $argv[2];
 $html=ob_get_clean();
+$document=new DOMDocument();
+$document->loadHTML('<meta charset="utf-8">'.$html, LIBXML_NONET | LIBXML_NOERROR);
+foreach ((new DOMXPath($document))->query('//*[@role="status"]') as $alert) {
+    $alerts[] = $alert->getAttribute('class');
+    $messages[] = $alert->textContent;
+}
 echo json_encode(compact('html','alerts','effects','messages'),JSON_THROW_ON_ERROR);
 '''
         with tempfile.TemporaryDirectory() as folder:
@@ -174,13 +181,13 @@ echo json_encode(compact('html','alerts','effects','messages'),JSON_THROW_ON_ERR
             tar_file(package / 'core.tar', 'lib/bootstrap/com.example.demo.php', b'bootstrap')
             bootstrap = root / 'site/lib/bootstrap/com.example.demo.php'
 
-            def submit(fail_copy=False, **fields):
+            def submit(fail_copy=False, style='native', **fields):
                 args = ['php']
                 code = program
                 if fail_copy:
                     args.extend(['-d', 'disable_functions=copy'])
                     code += 'function copy($src, $dest) {return false;}'
-                result = subprocess.run([*args, '-r', code, folder, str(mode), json.dumps(fields)],
+                result = subprocess.run([*args, '-r', code, folder, str(mode), json.dumps(fields), style],
                                         text=True, capture_output=True, check=True, timeout=10)
                 return json.loads(result.stdout)
 
@@ -217,15 +224,18 @@ echo json_encode(compact('html','alerts','effects','messages'),JSON_THROW_ON_ERR
                     self.assertIn('abweichend' if state == 'changed' else 'nicht prüfbar', message)
                     self.assertNotIn('private database details', message)
             # The confirmation must retain the script warning even after a successful copy.
-            for state in ('match', 'changed'):
-                with self.subTest(remaining_script=state):
+            for style, state in itertools.product(('native', 'standalone'), ('match', 'changed')):
+                with self.subTest(remaining_script=state, style=style):
                     existing.write_bytes(b'changed')
                     paths = ['demo/acp/partial.php', 'demo/acp/partial.php', 'other/acp/foreign.php']
                     result = submit(confirm_file_repair=1, repair_files=[changed[0]],
-                                    log_state=state, extra_paths=paths)
+                                    log_state=state, extra_paths=paths, style=style)
                     self.assertEqual(existing.read_bytes(), b'original')
-                    self.assertEqual(result['alerts'], ['warning'])
+                    expected = 'warning' if style == 'native' else 'recovery-alert recovery-alert--warning'
+                    self.assertEqual(result['alerts'], [expected])
                     message, = result['messages']
+                    self.assertIn('Dateien kopiert, Dateiprotokoll prüfen', message)
+                    self.assertIn('Zurück zum Start', result['html'])
                     self.assertEqual(message.count(paths[0]), 1)
                     self.assertNotIn(paths[2], message)
                     self.assertEqual('abweichend' in message, state == 'changed')

@@ -1,4 +1,10 @@
 # Übergabe: Plugin Recovery
+## 15. Dezember 2026 · HTML der Dateireparatur (#11)
+
+Der bestehende Auswahltest verwendet die echten Funktionen für Hinweise, Symbole und Aktionsleiste. Er liest die Statusmeldungen aus dem erzeugten HTML. Bei einem zusätzlichen ACP-Skript muss die Warnung im ACP-Stil und in der eigenständigen Ansicht sichtbar bleiben, sowohl mit passender als auch mit abweichender Klassenprüfsumme. Der Rückweg zur Startseite muss angeboten werden.
+
+qa63-recovery117-1 · PHP 8.5.13 · 30 Offline-Tests bestanden. Zwei Gegenproben mit einer falschen Erfolgsklasse wurden erkannt. Datenbank, Upload und Cache bleiben simuliert. Kein Produktcode geändert. Browserprüfung, vollständige Wiederherstellung und unabhängiges Review stehen aus.
+
 ## 13. Dezember 2026 · Warnungen nach der Kopierauswahl (#11)
 
 Die Bestätigung konnte trotz eines zusätzlich registrierten ACP-Skripts Erfolg melden. Bei einer gleichzeitigen Prüfsummenabweichung fehlte der Skripthinweis. Auch eine abweichende Protokollzeile einer anderen, bereits zum Archiv passenden Klasse blieb ungenannt. Drei Fehler im bestehenden Dialogtest vor der Korrektur reproduziert. Die Bestätigung ermittelt beide Arten von Hinweisen erneut. Die Kopierauswahl bleibt unverändert.
