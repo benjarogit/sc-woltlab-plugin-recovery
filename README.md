@@ -99,7 +99,7 @@ Bereinigt verwaiste `wcf_package_installation_queue`- und `wcf_application`-Eint
 
 ### Plugin-Dateien reparieren & Recovery-Wizard
 
-In der Entwicklungsversion zeigt „Plugin-Dateien reparieren“ auch abweichende Klassen aus dem Dateiprotokoll des Pakets. Fehlende Dateien sind vorausgewählt. Vorhandene Dateien müssen Sie ausdrücklich auswählen. Den Paket-Bootstrap können Sie separat auswählen. Bei leerer oder veralteter Auswahl wird nichts kopiert. Verwenden Sie ein vertrauenswürdiges Archiv der gewünschten Version. Die Optionsdatei bleibt bei dieser Dateireparatur unverändert.
+In der Entwicklungsversion zeigt „Plugin-Dateien reparieren“ fehlende und geänderte Klassen aus dem Dateiprotokoll des Pakets an. Das gilt auch für Klassen, die der Bootstrap nicht direkt lädt. Fehlende Dateien sind vorausgewählt. Vorhandene Dateien müssen Sie ausdrücklich auswählen. Den Paket-Bootstrap können Sie separat auswählen. Bei leerer oder veralteter Auswahl wird nichts kopiert. Verwenden Sie ein vertrauenswürdiges Archiv der gewünschten Version. Die Optionsdatei bleibt bei dieser Dateireparatur unverändert.
 
 Bei einer erneuten Analyse prüft das Werkzeug auch registrierte PHP-Klassen, die bereits mit dem Archiv übereinstimmen. Eine Warnung kann deshalb auch ohne auswählbare Datei erscheinen. Vergleichen Sie in diesem Fall das Dateiprotokoll mit Ihrer Sicherung. Lassen sich keine registrierten Pfade ermitteln, bleibt der Vergleich offen. Der Vergleich berücksichtigt auch Unterverzeichnisse mit Großbuchstaben wie `lib/system/gridView/`. Die Schreibweise muss mit dem Paket übereinstimmen.
 

@@ -8403,7 +8403,7 @@ function recoveryUnmatchedAcpScripts(array $roots, array $loggedPaths): array
 }
 
 /**
- * Match missing bootstrap references and existing, package-owned classes.
+ * Match missing bootstrap references and registered classes, including missing files.
  * Recompute on confirmation so a stale selection cannot overwrite a newer file.
  *
  * @param array<string,string>|null $matchingHashes Binary hashes for registered classes already matching the archive
@@ -8458,9 +8458,6 @@ function recoveryFileRepairChoices(
         }
         $exists = \file_exists($target);
         if ($exists && (!\is_file($target) || ($class !== null && !isset($owned[$path])))) {
-            continue;
-        }
-        if (!$exists && $class !== null && !\in_array($class, $missing, true)) {
             continue;
         }
         $ancestor = $target;

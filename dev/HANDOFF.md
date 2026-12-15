@@ -1,4 +1,10 @@
 # Übergabe: Plugin Recovery
+## 15. Dezember 2026 · Fehlende registrierte Klassen (#13)
+
+Die Vorschau erfasst registrierte Klassen auch ohne Verweis im Bootstrap, wenn die Datei im Paketarchiv vorhanden ist und lokal fehlt. Vor der Bestätigung wird die Auswahl erneut berechnet. Eine inzwischen angelegte Datei bleibt erhalten.
+
+qa63-class215 · Der Test zur expliziten Auswahl scheiterte auf 2d9832f. Nach der Korrektur bestanden die PHP-Syntaxprüfung und 30 Offline-Tests unter PHP 8.5.13 einschließlich temporärem Build. Die isolierte Gegenprobe unter PHP 8.6.0 mit einer archivierten Klasse lieferte vorher keine Auswahl, danach eine bytegenau wiederhergestellte Datei und anschließend keine offene Auswahl. Keine Live-Reparatur. Die Prüfung des Dateiprotokolls nach einem Updateabbruch bleibt unter #11 offen.
+
 ## 15. Dezember 2026 · HTML der Dateireparatur (#11)
 
 Der bestehende Auswahltest verwendet die echten Funktionen für Hinweise, Symbole und Aktionsleiste. Er liest die Statusmeldungen aus dem erzeugten HTML. Bei einem zusätzlichen ACP-Skript muss die Warnung im ACP-Stil und in der eigenständigen Ansicht sichtbar bleiben, sowohl mit passender als auch mit abweichender Klassenprüfsumme. Der Rückweg zur Startseite muss angeboten werden.

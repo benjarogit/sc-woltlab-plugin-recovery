@@ -198,7 +198,8 @@ echo json_encode(compact('html','alerts','effects','messages'),JSON_THROW_ON_ERR
             html = submit(analyze_file_repair=1)['html']
             self.assertNotIn('Other.class.php', html)
             self.assertNotIn('Identical.class.php', html)
-            choices = re.findall(r'name="repair_files\[\]" value="([a-f0-9]+)"([^>]*)>\s*<code>([^<]+)', html)
+            choice_pattern = re.compile(r'name="repair_files\[\]" value="([a-f0-9]+)"([^>]*)>\s*<code>([^<]+)')
+            choices = choice_pattern.findall(html)
             self.assertEqual(len(choices), 3)
             changed, = [c for c in choices if 'Existing.class.php' in c[2]]
             self.assertNotIn('checked', changed[1])
@@ -263,6 +264,24 @@ echo json_encode(compact('html','alerts','effects','messages'),JSON_THROW_ON_ERR
 
             # A second analysis must still reveal an interrupted update's stale log.
             (lib / 'Missing.class.php').write_bytes(b'missing')
+            # A registered class may disappear even when the bootstrap never loads it.
+            existing.unlink()
+            self.assertNotIn('Existing.class.php', submit(analyze_file_repair=1, no_paths=1)['html'])
+            missing_html = submit(analyze_file_repair=1)['html']
+            self.assertIn('demo/lib/Existing.class.php', missing_html)
+            (absent, attributes, path), = choice_pattern.findall(missing_html)
+            self.assertEqual(path, 'demo/lib/Existing.class.php')
+            self.assertIn('checked', attributes)
+            self.assertFalse(existing.exists())
+            existing.write_bytes(b'newer')
+            stale_missing = submit(confirm_file_repair=1, repair_files=[absent])
+            self.assertEqual(stale_missing['effects'], [])
+            self.assertEqual(existing.read_bytes(), b'newer')
+            existing.unlink()
+            restored = submit(confirm_file_repair=1, repair_files=[absent])
+            self.assertEqual(restored['alerts'], ['success'])
+            self.assertEqual(existing.read_bytes(), b'original')
+
             # A failed file step can register a new ACP script alongside a changed class.
             paths = ['demo/acp/partial.php', 'demo/acp/partial.php', 'other/acp/foreign.php',
                      'demo/acp/../invalid.php', 'demo/acp/example.css', 'demo/config.inc.php']
