@@ -1,5 +1,14 @@
 # Übergabe: Plugin Recovery
 
+## 17. Dezember 2026 · Abbruch und Folgeupdates (#11, PR #10)
+
+Geprüfter Werkzeugstand 25259c9, WoltLab 6.3.0 dev 1, PHP 8.6.0 und MariaDB 10.11.19. Zwei getrennte Nachweise liegen vor.
+
+- Beim isolierten Nachstellen des Abbruchs aus einer Sicherung wurden die Reparaturfunktionen und die Dateiprotokoll-CLI verwendet. Der Vorherbestand wurde aus dem geprüften Export rekonstruiert. 168 Registrierungen wurden zurückgeführt und ein zusätzliches Skript kam in Quarantäne. Die 256 Paketdateien und 195 Dateiregistrierungen stimmten anschließend mit dem Ausgangsstand überein.
+- Auf der ursprünglichen Testinstallation wurde das Dateiprotokoll separat wiederhergestellt. Der direkte Vergleich mit der Ausgangssicherung vor dem Abbruch bestätigt nach zwei Folgeupdates jeweils 258 Paketdateien und 197 Registrierungen. Fremde Registrierungen blieben unverändert. Links, Rabatte und Berechtigungen blieben erhalten. Bei 246 Optionen änderten sich nur der Aktualisierungszeitpunkt und zwei vorgesehene Abhängigkeiten.
+
+Der strenge Rohvergleich nach der Wiederherstellung bleibt fehlgeschlagen. Die Inhalte aller 19 betrachteten Tabellen stimmen überein, der nächste Warteschlangenwert stieg von 3 auf 4. Die Folgeupdates nutzten die Nummern 4 und 5. Den Zähler nicht zurücksetzen. Der Webassistent und ein durchgehender Ablauf mit vorab per CLI erfasstem Ausgangsbestand bleiben offen. Unabhängiges Review und CI am jeweiligen PR-Stand vor einer Freigabe prüfen.
+
 ## 15. Dezember 2026 · Dateiprotokoll nach Updateabbruch (#11)
 
 Der lokale Einstieg file-log.php nutzt den gemeinsamen Datenbankstart. Vorher- und Fehlerbestand getrennt mit capture erfassen. Nach der Klassenreparatur und separater Klärung der Warteschlange preview und erst nach Kontrolle restore verwenden. Aufruf und Grenzen stehen in beiden READMEs. Im Webdialog bleibt es bei der Warnung.
