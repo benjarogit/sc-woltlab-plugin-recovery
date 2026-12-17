@@ -99,6 +99,14 @@ Cleans orphaned `wcf_package_installation_queue` and `wcf_application` entries.
 
 ### Repair plugin files & Recovery Wizard
 
+In the development version, “Repair plugin files” lists missing and modified classes recorded in the package file log, including classes that the bootstrap does not load directly. Missing files are preselected. Select existing files explicitly to overwrite them. You can select the package bootstrap separately. An empty or stale selection copies nothing. Use a trusted archive of the intended version. This repair leaves the options file unchanged.
+
+When you repeat the analysis, the tool also checks registered PHP classes that already match the archive. A warning can therefore appear even when there is no file to select. Compare the file log with your backup. If no registered paths can be determined, the log remains unverified. The comparison includes mixed-case directories such as `lib/system/gridView/`. The case must match the package.
+
+The preview also lists registered PHP scripts under `acp/` missing from the selected file archive for the same application. A log entry alone does not establish that the file is still on disk. Check the package version and backup before treating it as a leftover. The preview deletes nothing. Even after a successful individual repair, the result still flags registered ACP scripts missing from the archive and file log discrepancies for classes already matching the archive. Check these entries against your backup.
+
+After copying, “Repair plugin files” checks each copied PHP class against the SHA-256 digest in the package file log. A warning identifies each file whose digest differs or cannot be verified unambiguously. This can happen after an interrupted update. Compare the package version, file log and any additional files with your backup. The individual repair leaves the log and extra files untouched. The separately selectable bootstrap is outside this check.
+
 Upload the package archive. In the development version, the wizard’s file preview checks the selected classes against the declared file archives. It reports missing source files and lists the package bootstrap when it will be synchronized. The preview leaves installed files unchanged. Review the selection and back up the affected files before proceeding. The repair can overwrite existing files.
 
 The summary lists classes and the package bootstrap separately. A missing requested class or a failed copy triggers a warning that stays visible through the final summary. The preview checks source files. Only the actual copy confirms that the destination is writable.
@@ -106,6 +114,37 @@ The summary lists classes and the package bootstrap separately. A missing reques
 **Adding options (development version).** If constants are missing, you can select step 5a. Use only a trusted package. Check the preview for a single source for the global `options.inc.php`. If multiple sources are possible, the file remains unchanged. The wizard accepts only definitions guarded by `defined` with literal strings, integers or booleans. It saves a backup next to the target before replacing it and skips identical sections already imported. This step does not restore settings from the database.
 
 ---
+
+### File log after an interrupted update (development version)
+
+This optional step requires shell access in the Suite directory. Keep the site in maintenance mode during repair and prevent concurrent writes. Back up the entire database and all files before the update and again after any interruption. Set `PRIVATE` to the absolute path of a fresh private directory outside the web root on the same filesystem, with mode 0700. Substitute your package identifier.
+
+Capture the working state before the update. Keep each output separately. Use only unmodified inventories from trusted backups of the same installation.
+
+```sh
+umask 077
+php recovery-tool/file-log.php capture com.example.demo > "$PRIVATE/before.json"
+```
+
+If the update fails, capture the failed state before attempting any repair. Stop if files and registrations already disagree.
+
+```sh
+php recovery-tool/file-log.php capture com.example.demo > "$PRIVATE/failed.json"
+```
+
+Restore the original package files. Leave any newly added ACP script in place. Check the package version and resolve pending installations separately. Preview requires an empty installation queue and an InnoDB file log.
+
+```sh
+php recovery-tool/file-log.php preview "$PRIVATE/before.json" "$PRIVATE/failed.json" "$PRIVATE"
+```
+
+Review every proposed path and the quarantine location. If everything matches, set `CONFIRMATION` to the `confirmation` value from this preview. It binds the inputs but cannot authenticate their origin.
+
+```sh
+php recovery-tool/file-log.php restore "$PRIVATE/before.json" "$PRIVATE/failed.json" "$PRIVATE" "$CONFIRMATION"
+```
+
+The tool restores hashes and timestamps in a transaction. It can quarantine at most one unchanged extra PHP script directly under an application's `acp/` directory. The file move is outside the database transaction. If the process stops or the commit outcome is unclear, check quarantine and the database before retrying. Compare the package version, data and functionality with the backup afterwards. Sequence counters remain unchanged.
 
 ## Security
 

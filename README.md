@@ -99,6 +99,14 @@ Bereinigt verwaiste `wcf_package_installation_queue`- und `wcf_application`-Eint
 
 ### Plugin-Dateien reparieren & Recovery-Wizard
 
+In der Entwicklungsversion zeigt „Plugin-Dateien reparieren“ fehlende und geänderte Klassen aus dem Dateiprotokoll des Pakets an. Das gilt auch für Klassen, die der Bootstrap nicht direkt lädt. Fehlende Dateien sind vorausgewählt. Vorhandene Dateien müssen Sie ausdrücklich auswählen. Den Paket-Bootstrap können Sie separat auswählen. Bei leerer oder veralteter Auswahl wird nichts kopiert. Verwenden Sie ein vertrauenswürdiges Archiv der gewünschten Version. Die Optionsdatei bleibt bei dieser Dateireparatur unverändert.
+
+Bei einer erneuten Analyse prüft das Werkzeug auch registrierte PHP-Klassen, die bereits mit dem Archiv übereinstimmen. Eine Warnung kann deshalb auch ohne auswählbare Datei erscheinen. Vergleichen Sie in diesem Fall das Dateiprotokoll mit Ihrer Sicherung. Lassen sich keine registrierten Pfade ermitteln, bleibt der Vergleich offen. Der Vergleich berücksichtigt auch Unterverzeichnisse mit Großbuchstaben wie `lib/system/gridView/`. Die Schreibweise muss mit dem Paket übereinstimmen.
+
+Die Vorschau nennt auch registrierte PHP-Skripte im Ordner `acp/`, die im gewählten Dateiarchiv derselben Anwendung fehlen. Ein Eintrag belegt nur die Registrierung. Prüfen Sie die Paketversion und die Sicherung, bevor Sie daraus auf eine übrig gebliebene Datei schließen. Die Vorschau löscht nichts. Auch nach einer erfolgreichen Einzelreparatur zeigt das Ergebnis weiterhin Warnungen zu registrierten ACP-Skripten, die im Archiv fehlen, und zu abweichenden Prüfsummen bereits passender Klassen. Prüfen Sie diese Einträge anhand Ihrer Sicherung.
+
+Nach dem Kopieren prüft „Plugin-Dateien reparieren“ jede kopierte PHP-Klasse gegen die SHA-256-Prüfsumme im Dateiprotokoll des Pakets. Eine Warnung nennt die betroffene Datei, wenn die Prüfsumme abweicht oder sich nicht eindeutig prüfen lässt. Das kann nach einem abgebrochenen Update passieren. Vergleichen Sie dann Paketstand, Dateiprotokoll und zusätzliche Dateien mit Ihrer Sicherung. Die Einzelreparatur lässt das Protokoll und zusätzliche Dateien unverändert. Für den separat auswählbaren Bootstrap erfolgt dieser Vergleich nicht.
+
 Laden Sie das Paketarchiv hoch. In der Entwicklungsversion prüft die Dateivorschau des Assistenten die ausgewählten Klassen in den deklarierten Dateiarchiven. Sie zeigt fehlende Quelldateien an und nennt auch den Paket-Bootstrap, wenn dieser synchronisiert wird. Die Vorschau verändert keine Dateien der Installation. Prüfen Sie vor der Ausführung die Auswahl und sichern Sie die betroffenen Dateien. Die Ausführung kann vorhandene Dateien überschreiben.
 
 Die Übersicht zählt Klassen und den Paket-Bootstrap getrennt. Fehlt eine angeforderte Klasse oder scheitert eine Kopie, bleibt die Warnung bis zur Zusammenfassung sichtbar. Die Vorschau prüft die Quelldateien. Ob das Ziel beschreibbar ist, zeigt erst die Ausführung.
@@ -106,6 +114,37 @@ Die Übersicht zählt Klassen und den Paket-Bootstrap getrennt. Fehlt eine angef
 **Optionen ergänzen (Entwicklungsversion).** Bei fehlenden Konstanten können Sie Schritt 5a gezielt aktivieren. Verwenden Sie nur ein vertrauenswürdiges Paket. Prüfen Sie in der Vorschau, ob eine eindeutige Quelle für die globale `options.inc.php` vorliegt. Bei mehreren möglichen Quellen bleibt die Datei unverändert. Der Assistent akzeptiert nur durch `defined` geschützte Definitionen mit einfachen Zeichenketten, Ganzzahlen oder Wahrheitswerten. Vor dem Ersetzen legt er eine Sicherung neben der Zieldatei an. Ein bereits übernommener identischer Abschnitt wird übersprungen. Dieser Schritt stellt keine Einstellungen aus der Datenbank wieder her.
 
 ---
+
+### Dateiprotokoll nach einem abgebrochenen Update (Entwicklungsversion)
+
+Dieser optionale Schritt benötigt lokalen Shell-Zugriff im Suite-Verzeichnis. Halten Sie die Website während der Reparatur im Wartungsmodus und verhindern Sie parallele Schreibzugriffe. Sichern Sie vor dem Update und nach einem Abbruch jeweils Datenbank und Dateien vollständig. Setzen Sie `PRIVATE` auf ein neues privates Verzeichnis mit absolutem Pfad außerhalb des Webroots, Modus 0700 und auf demselben Dateisystem. Ersetzen Sie die Paketkennung im Beispiel.
+
+Erfassen Sie den funktionierenden Stand vor dem Update. Bewahren Sie jede Ausgabe getrennt auf. Verwenden Sie nur eigene, unveränderte Bestände derselben Installation aus vertrauenswürdigen Sicherungen.
+
+```sh
+umask 077
+php recovery-tool/file-log.php capture com.example.demo > "$PRIVATE/before.json"
+```
+
+Bei einem Abbruch erfassen Sie den Fehlerstand vor jeder Reparatur. Wenn Dateien und Protokoll schon zu diesem Zeitpunkt voneinander abweichen, brechen Sie den Vorgang ab.
+
+```sh
+php recovery-tool/file-log.php capture com.example.demo > "$PRIVATE/failed.json"
+```
+
+Stellen Sie die ursprünglichen Paketdateien wieder her. Lassen Sie ein neu hinzugekommenes ACP-Skript zunächst unverändert. Prüfen Sie die Paketversion und klären Sie die Installationswarteschlange separat. Die Vorschau verlangt eine leere Warteschlange und ein InnoDB-Dateiprotokoll.
+
+```sh
+php recovery-tool/file-log.php preview "$PRIVATE/before.json" "$PRIVATE/failed.json" "$PRIVATE"
+```
+
+Kontrollieren Sie alle angebotenen Pfade und das Quarantäneziel. Bei Übereinstimmung setzen Sie `CONFIRMATION` auf den Wert von `confirmation` aus dieser Vorschau. Die Bestätigung bindet die Eingaben, bestätigt aber nicht deren Herkunft.
+
+```sh
+php recovery-tool/file-log.php restore "$PRIVATE/before.json" "$PRIVATE/failed.json" "$PRIVATE" "$CONFIRMATION"
+```
+
+Das Werkzeug stellt Prüfsummen und Zeitstempel in einer Transaktion wieder her. Es kann höchstens ein zusätzliches, unverändertes PHP-Skript unmittelbar unter `acp/` einer Anwendung in Quarantäne verschieben. Die Dateiverschiebung liegt außerhalb der Datenbanktransaktion. Nach einem Prozessabbruch oder unklarem Commit prüfen Sie die Quarantäne und die Datenbank vor jedem weiteren Versuch. Vergleichen Sie danach Paketstand, Nutzdaten und Funktionen mit der Sicherung. Nummernfolgen bleiben unverändert.
 
 ## Sicherheit
 

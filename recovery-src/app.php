@@ -1617,33 +1617,6 @@ function recoveryCollectOptionConstantNames(\wcf\system\database\Database $db, i
     return $constants;
 }
 
-function recoveryDefineMinimalWcfConstants(): void
-{
-    if (\defined('CACHE_SOURCE_TYPE')) {
-        return;
-    }
-
-    if (\defined('WCF_DIR') && \is_file(WCF_DIR . 'options.inc.php')) {
-        require_once WCF_DIR . 'options.inc.php';
-    }
-
-    if (!\defined('CACHE_SOURCE_TYPE')) {
-        \define('CACHE_SOURCE_TYPE', 'disk');
-    }
-}
-
-/**
- * Minimaler WCF-Hilfsfunktionen-Stub-Pfad (ohne global.php / core.functions.php).
- * Database::prepareStatement() ruft bei ENABLE_PRODUCTION_DEBUG_MODE \wcf\getRequestId() auf –
- * wird durch frühes ENABLE_PRODUCTION_DEBUG_MODE=false in recoveryBootstrapDatabase() vermieden.
- */
-function recoveryDefineMinimalWcfFunctions(): void
-{
-    if (!\defined('ENABLE_PRODUCTION_DEBUG_MODE')) {
-        \define('ENABLE_PRODUCTION_DEBUG_MODE', false);
-    }
-}
-
 function recoveryRebuildOptionsIncPhp(): bool
 {
     try {
@@ -7867,7 +7840,7 @@ function recoveryExtractPackageInstructionTars(string $extractDir, array &$log):
 function recoveryClassNameToLibRelativePath(string $className): ?array
 {
     $className = \ltrim($className, '\\');
-    if (!\preg_match('/^[a-z][a-z0-9_\\\\]*\\\\[A-Za-z][A-Za-z0-9_]+$/', $className)) {
+    if (!\preg_match('/^[a-z][a-z0-9_]*(?:\\\\[A-Za-z0-9_]+)*\\\\[A-Za-z][A-Za-z0-9_]+$/D', $className)) {
         return null;
     }
 
@@ -7899,7 +7872,7 @@ function recoveryCollectBootstrapReferencedClasses(string $wcfDir): array
             continue;
         }
         if (!\preg_match_all(
-            '/\\\\?([a-z][a-z0-9_\\\\]*\\\\[A-Za-z][A-Za-z0-9_]+)::class/',
+            '/(?<![A-Za-z0-9_\\\\])([A-Za-z0-9_\\\\]+)::class/',
             $content,
             $matches
         )) {
@@ -7907,7 +7880,7 @@ function recoveryCollectBootstrapReferencedClasses(string $wcfDir): array
         }
         foreach ($matches[1] as $raw) {
             $cn = \ltrim(\str_replace('\\\\', '\\', (string) $raw), '\\');
-            if ($cn !== '') {
+            if (recoveryClassNameToLibRelativePath($cn) !== null) {
                 $classes[$cn] = true;
             }
         }
@@ -8384,12 +8357,176 @@ function recoveryGuessApplicationFromPackageIdentifier(string $packageIdentifier
     return recoveryValidateAppDirectoryName($guess) ? $guess : '';
 }
 
+/** Compare only declared application roots. A log entry does not prove a file still exists. */
+function recoveryUnmatchedAcpScripts(array $roots, array $loggedPaths): array
+{
+    $unmatched = [];
+    foreach (\array_unique($loggedPaths) as $path) {
+        if (!\preg_match('~^([a-z][a-z0-9_]*)/(acp/(?:[a-z0-9_.-]+/)*[a-z0-9_.-]+\.php)$~iD', $path, $parts)
+            || recoveryIsUnsafeArchiveRelativePath($path) || \str_contains($path, '/./')
+            || !isset($roots[$parts[1]])) {
+            continue;
+        }
+        if (!\is_file($roots[$parts[1]] . '/' . $parts[2])) {
+            $unmatched[] = $path;
+        }
+    }
+
+    return $unmatched;
+}
+
+/**
+ * Match missing bootstrap references and registered classes, including missing files.
+ * Recompute on confirmation so a stale selection cannot overwrite a newer file.
+ *
+ * @param array<string,string>|null $matchingHashes Binary hashes for registered classes already matching the archive
+ * @return array<string,array{path:string,class:?string,missing:bool}>
+ */
+function recoveryFileRepairChoices(
+    string $wcfDir,
+    array $payload,
+    array $missing,
+    array $loggedPaths,
+    ?array &$matchingHashes = null
+): array
+{
+    if ($matchingHashes !== null) {
+        $matchingHashes = [];
+    }
+    $package = $payload['package'];
+    $site = \realpath($wcfDir);
+    if ($site === false || !\preg_match('/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)+$/D', $package)
+        || \strtolower($package) === 'com.woltlab.wcf') {
+        return [];
+    }
+    $candidates = [];
+    foreach ($missing as $class) {
+        $map = recoveryClassNameToLibRelativePath($class);
+        if ($map !== null) {
+            $candidates[$map['application'] . '/' . $map['relative']] = $class;
+        }
+    }
+    $owned = \array_fill_keys($loggedPaths, true);
+    foreach ($loggedPaths as $path) {
+        if (!\preg_match('~^([a-z][a-z0-9_]*)/lib/(.+)\.class\.php$~D', $path, $parts)) {
+            continue;
+        }
+        $class = $parts[1] . '\\' . \str_replace('/', '\\', $parts[2]);
+        $map = recoveryClassNameToLibRelativePath($class);
+        if ($map !== null && $map['application'] . '/' . $map['relative'] === $path) {
+            $candidates[$path] = $class;
+        }
+    }
+    $candidates['wcf/lib/bootstrap/' . $package . '.php'] = null;
+    $choices = [];
+    foreach ($candidates as $path => $class) {
+        [$app, $relative] = \explode('/', $path, 2);
+        if (!isset($payload['roots'][$app])) {
+            continue;
+        }
+        $source = \rtrim($payload['roots'][$app], '/\\') . '/' . $relative;
+        $target = $site . '/' . ($app === 'wcf' ? '' : $app . '/') . $relative;
+        if (!\is_file($source) || \is_link($source) || \is_link($target)) {
+            continue;
+        }
+        $exists = \file_exists($target);
+        if ($exists && (!\is_file($target) || ($class !== null && !isset($owned[$path])))) {
+            continue;
+        }
+        $ancestor = $target;
+        while (!\file_exists($ancestor) && !\is_link($ancestor)) {
+            $ancestor = \dirname($ancestor);
+        }
+        if (\realpath($ancestor) !== \str_replace('/', \DIRECTORY_SEPARATOR, $ancestor)) {
+            continue;
+        }
+        $new = @\hash_file('sha256', $source);
+        $old = $exists ? @\hash_file('sha256', $target) : 'missing';
+        if ($new === false || $old === false) {
+            continue;
+        }
+        if ($new === $old) {
+            // A previous repair may have restored the bytes but left the interrupted update's log.
+            if ($matchingHashes !== null && $class !== null && isset($owned[$path])) {
+                $matchingHashes[$path] = \hex2bin($old);
+            }
+            continue;
+        }
+        $id = \hash('sha256', $package . "\0" . $path . "\0" . $old . "\0" . $new);
+        $choices[$id] = ['path' => $path, 'class' => $class, 'missing' => !$exists];
+    }
+
+    return $choices;
+}
+
+/**
+ * @param array<string,string> $classes Copied application/path => local destination
+ * @param array<string,string> $actualHashes Binary digests of classes already matching the archive
+ * @return list<string>
+ */
+function recoveryClassFileLogWarnings(
+    object $db,
+    int $wcfN,
+    string $package,
+    array $classes,
+    array $actualHashes = []
+): array {
+    foreach ($classes as $path => $destination) {
+        $actualHashes[$path] = @\hash_file('sha256', $destination, true);
+    }
+
+    return recoveryCompareClassFileLogHashes($db, $wcfN, $package, $actualHashes);
+}
+
+/**
+ * @param array<string,string|false> $actualHashes Application/path => binary SHA-256 or failed read
+ * @return list<string>
+ */
+function recoveryCompareClassFileLogHashes(object $db, int $wcfN, string $package, array $actualHashes): array
+{
+    if (!$actualHashes) {
+        return [];
+    }
+
+    $hashes = [];
+    try {
+        $owner = recoveryLookupPackageInDatabase($db, $package);
+        if (($owner['package'] ?? null) === $package && (int) $owner['packageID'] > 0) {
+            $sql = "SELECT application, filename, sha256 FROM wcf{$wcfN}_package_installation_file_log WHERE packageID = ?";
+            $statement = $db->prepareStatement($sql);
+            $statement->execute([(int) $owner['packageID']]);
+            while ($row = $statement->fetchArray()) {
+                $path = $row['application'] . '/' . \ltrim(\str_replace('\\', '/', $row['filename']), '/');
+                if (isset($actualHashes[$path])) {
+                    $hashes[$path] = \array_key_exists($path, $hashes) ? null : $row['sha256'];
+                }
+            }
+        }
+    } catch (\Throwable $ignored) {
+        // Older schemas or an incomplete query cannot establish a match.
+        $hashes = [];
+    }
+
+    $warnings = [];
+    foreach ($actualHashes as $path => $actual) {
+        $expected = $hashes[$path] ?? null;
+        if (!\is_string($expected) || \strlen($expected) !== 32 || $actual === false) {
+            $warnings[] = 'Dateiprotokoll nicht prüfbar für ' . $path;
+        } elseif (!\hash_equals($expected, $actual)) {
+            $warnings[] = 'Prüfsumme im Dateiprotokoll abweichend für ' . $path;
+        }
+    }
+
+    return $warnings;
+}
+
 /**
  * Kopiert fehlende Klassen + Bootstrap aus Paket-Payload ins Installationsverzeichnis.
  *
  * @param array{package: string, roots: array<string, string>} $payload
  * @param list<string> $missingClasses
  * @param array{detail: string, complete: bool}|null $fileStep
+ * @param array<string,string>|null $copiedClasses Local destinations for the standalone log check
  * @return list<string> relative Pfade der kopierten Dateien
  */
 function recoveryRepairMissingPluginFilesFromPayload(
@@ -8398,9 +8535,12 @@ function recoveryRepairMissingPluginFilesFromPayload(
     array $missingClasses,
     array &$log,
     bool $dryRun = false,
-    ?array &$fileStep = null
+    ?array &$fileStep = null,
+    bool $syncBootstrap = true,
+    ?array &$copiedClasses = null
 ): array {
     $copied = [];
+    $copiedClasses = [];
     $matched = 0;
     $bootstrap = null;
     $wcfRoot = \rtrim($wcfDir, '/\\') . \DIRECTORY_SEPARATOR;
@@ -8448,6 +8588,7 @@ function recoveryRepairMissingPluginFilesFromPayload(
         if (@\copy($src, $dest)) {
             ++$matched;
             $copied[] = $rel;
+            $copiedClasses[$application . '/' . $rel] = $dest;
             $log[] = 'Kopiert: ' . $map['application'] . '/' . $rel;
         } else {
             $log[] = 'Kopieren fehlgeschlagen: ' . $dest;
@@ -8455,7 +8596,7 @@ function recoveryRepairMissingPluginFilesFromPayload(
     }
 
     $packageId = (string) ($payload['package'] ?? '');
-    if ($packageId !== '' && isset($roots['wcf'])) {
+    if ($syncBootstrap && $packageId !== '' && isset($roots['wcf'])) {
         $bootstrapName = $packageId . '.php';
         $srcBootstrap = \rtrim($roots['wcf'], '/\\') . '/lib/bootstrap/' . $bootstrapName;
         $destBootstrap = $wcfRoot . 'lib/bootstrap/' . $bootstrapName;

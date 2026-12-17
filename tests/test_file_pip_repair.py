@@ -1,6 +1,7 @@
 """Exercise Recovery's file-only wizard with local, owned package fixtures."""
 
 import io
+import itertools
 import json
 import re
 import subprocess
@@ -20,6 +21,11 @@ FUNCTIONS = (
     "recoveryExtractUndefinedConstantsFromLog",
     "recoveryExtractPackageInstructionTars",
     "recoveryClassNameToLibRelativePath",
+    "recoveryCollectBootstrapReferencedClasses",
+    "recoveryUnmatchedAcpScripts",
+    "recoveryFileRepairChoices",
+    "recoveryClassFileLogWarnings",
+    "recoveryCompareClassFileLogHashes",
     "recoveryRepairMissingPluginFilesFromPayload",
     "recoveryDiscoverFileInstructionTarsFromPackageXml",
     "recoveryExtractPayloadRootForTar",
@@ -58,6 +64,257 @@ def tar_file(path, name, content):
 
 
 class FilePipRepairTests(unittest.TestCase):
+    def test_mixed_case_namespace_in_bootstrap_and_registered_paths(self):
+        source = (ROOT / 'recovery-src/app.php').read_text()
+        name = r'demo\system\gridView\admin\ExampleGridView'
+        relative = 'lib/system/gridView/admin/ExampleGridView.class.php'
+        program = php_recovery_functions(source) + r'''
+[$file, $root, $class, $relative] = $argv;
+$payload = ['package'=>'com.example.demo', 'roots'=>['demo'=>$root.'/package']];
+$logged = ['demo/'.$relative];
+$matching = [];
+$changed = recoveryFileRepairChoices($root, $payload, [], $logged, $matching);
+$unowned = recoveryFileRepairChoices($root, $payload, [], []);
+$invalid = [];
+foreach (['Demo\system\Example', 'demo\..\Example', 'demo\sys/tem\Example', "demo\\system\\Example\n"] as $bad) {
+    $invalid[] = recoveryClassNameToLibRelativePath($bad);
+}
+echo json_encode([recoveryClassNameToLibRelativePath($class),
+    recoveryCollectBootstrapReferencedClasses($root), array_values($changed),
+    $unowned, $invalid]);
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            bootstrap = root / 'lib/bootstrap/demo.php'
+            bootstrap.parent.mkdir(parents=True)
+            bootstrap.write_text('<?php return [\\' + name + '::class, ' + name + '::class];')
+            for directory, value in [('demo', 'changed'), ('package', 'original')]:
+                path = root / directory / relative
+                path.parent.mkdir(parents=True)
+                path.write_text(value)
+            result = subprocess.run(['php', '-r', program, folder, name, relative],
+                                    capture_output=True, check=True, text=True, timeout=10)
+        mapping, classes, choices, unowned, invalid = json.loads(result.stdout)
+        self.assertEqual(mapping, {'application': 'demo', 'relative': relative})
+        self.assertEqual(classes, [name])
+        self.assertEqual(choices, [{'class': name, 'path': 'demo/' + relative, 'missing': False}])
+        self.assertEqual(unowned, [])
+        self.assertEqual(invalid, [None] * 4)
+
+    def test_explicit_file_repair_selection(self):
+        source = (ROOT / 'recovery-src/app.php').read_text()
+        mode = ROOT / 'recovery-src/lib/Recovery/Modes/package_file_repair.php'
+        program = php_recovery_functions(source) + r'''
+define('WCF_DIR', $argv[1].'/site/');
+define('WCF_N', 1);
+define('RECOVERY_MODE_PACKAGE_FILE_REPAIR', 'files');
+$mode='files'; $authHash=''; $effects=[]; $alerts=[]; $messages=[];
+$db=new class {
+    private array $rows=[];
+    function prepareStatement($sql){
+        if (!str_contains($sql, 'SELECT application, filename, sha256 FROM wcf1_package_installation_file_log WHERE packageID = ?')) {
+            throw new Exception('Unexpected query');
+        }
+        return $this;
+    }
+    function execute($args){
+        if ($args !== [2]) throw new Exception('Unexpected package');
+        $state=$_POST['log_state'] ?? 'match';
+        if ($state==='unavailable') throw new Exception('private database details');
+        $hash=hash('sha256', $state==='changed' ? 'changed' : 'original', true);
+        $this->rows=[['application'=>'other','filename'=>'lib/Existing.class.php','sha256'=>hash('sha256','original',true)]];
+        $this->rows[]=['application'=>'demo','filename'=>'lib/Identical.class.php','sha256'=>hash('sha256',$state==='other_changed' ? 'stale' : 'same',true)];
+        if ($state==='duplicate') $this->rows[]=['application'=>'demo','filename'=>'lib/Existing.class.php','sha256'=>$hash];
+        if ($state!=='missing') {
+            $this->rows[]=['application'=>'demo','filename'=>'lib/Existing.class.php','sha256'=>$state==='invalid' ? 'bad' : $hash];
+        }
+    }
+    function fetchArray(){return array_shift($this->rows);}
+};
+function recoveryBuildModeUrl(...$args){return '';}
+function recoveryHomeUrl(...$args){return '';}
+function recoveryWasPostTruncated(){return false;}
+function recoveryFindMissingBootstrapClasses($site){return ['demo\Missing'];}
+function recoveryResolveTrustedExtractDir($auth){return $GLOBALS['argv'][1].'/package';}
+function recoveryResolvePackageInputFromRequest($auth){return ['extractDir'=>recoveryResolveTrustedExtractDir($auth)];}
+function recoveryLookupPackageInDatabase($db,$name){return ['packageID'=>2,'package'=>$name];}
+function recoveryLoadPackageFileLogPaths(...$args){return !empty($_POST['no_paths']) ? [] : array_merge(['demo/lib/Existing.class.php','demo/lib/Identical.class.php'], $_POST['extra_paths'] ?? []);}
+function recoveryRenderFormModeHiddenFields(...$args){}
+function recoveryGetSetupAssets(){return ['usesCompiledAcpStyle'=>$GLOBALS['argv'][4]==='native'];}
+require dirname($argv[2]).'/../Ui/RecoveryIcons.php';
+require dirname($argv[2]).'/../Ui/RecoveryUi.php';
+function clearCompiledTemplates(){$GLOBALS['effects'][]='cache';return 0;}
+function recoveryEnsureOptionConstantFallbacks(...$args){$GLOBALS['effects'][]='options';}
+function recoveryCleanupUploadWorkspace(){$GLOBALS['effects'][]='clean';}
+$_POST=json_decode($argv[3],true,flags:JSON_THROW_ON_ERROR);
+ob_start();
+include $argv[2];
+$html=ob_get_clean();
+$document=new DOMDocument();
+$document->loadHTML('<meta charset="utf-8">'.$html, LIBXML_NONET | LIBXML_NOERROR);
+foreach ((new DOMXPath($document))->query('//*[@role="status"]') as $alert) {
+    $alerts[] = $alert->getAttribute('class');
+    $messages[] = $alert->textContent;
+}
+echo json_encode(compact('html','alerts','effects','messages'),JSON_THROW_ON_ERROR);
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            package = root / 'package'
+            package.mkdir()
+            lib = root / 'site/demo/lib'
+            lib.mkdir(parents=True)
+            existing = lib / 'Existing.class.php'
+            existing.write_bytes(b'changed')
+            (lib / 'Identical.class.php').write_bytes(b'same')
+            (lib / 'Other.class.php').write_bytes(b'not owned')
+            (package / 'package.xml').write_text(
+                '<package xmlns="http://www.woltlab.com" name="com.example.demo">'
+                '<instructions type="install"><instruction type="file" application="demo"/>'
+                '<instruction type="file" application="wcf">core.tar</instruction></instructions></package>')
+            with tarfile.open(package / 'files.tar', 'w') as archive:
+                for name, body in [('Missing', b'missing'), ('Existing', b'original'),
+                                   ('Identical', b'same'), ('Other', b'foreign')]:
+                    entry = tarfile.TarInfo(f'lib/{name}.class.php')
+                    entry.size = len(body)
+                    archive.addfile(entry, io.BytesIO(body))
+            tar_file(package / 'core.tar', 'lib/bootstrap/com.example.demo.php', b'bootstrap')
+            bootstrap = root / 'site/lib/bootstrap/com.example.demo.php'
+
+            def submit(fail_copy=False, style='native', **fields):
+                args = ['php']
+                code = program
+                if fail_copy:
+                    args.extend(['-d', 'disable_functions=copy'])
+                    code += 'function copy($src, $dest) {return false;}'
+                result = subprocess.run([*args, '-r', code, folder, str(mode), json.dumps(fields), style],
+                                        text=True, capture_output=True, check=True, timeout=10)
+                return json.loads(result.stdout)
+
+            empty = submit(confirm_file_repair=1)
+            self.assertEqual(empty['effects'], [])
+            self.assertFalse((lib / 'Missing.class.php').exists())
+            self.assertFalse(bootstrap.exists())
+            html = submit(analyze_file_repair=1)['html']
+            self.assertNotIn('Other.class.php', html)
+            self.assertNotIn('Identical.class.php', html)
+            choice_pattern = re.compile(r'name="repair_files\[\]" value="([a-f0-9]+)"([^>]*)>\s*<code>([^<]+)')
+            choices = choice_pattern.findall(html)
+            self.assertEqual(len(choices), 3)
+            changed, = [c for c in choices if 'Existing.class.php' in c[2]]
+            self.assertNotIn('checked', changed[1])
+            missing, = [c for c in choices if 'Missing.class.php' in c[2]]
+            existing.write_bytes(b'updated')
+            stale = submit(confirm_file_repair=1, repair_files=[missing[0], changed[0]])
+            self.assertEqual(stale['effects'], [])
+            self.assertFalse((lib / 'Missing.class.php').exists())
+            existing.write_bytes(b'changed')
+            failed = submit(fail_copy=True, confirm_file_repair=1, repair_files=[changed[0]])
+            self.assertEqual(failed['alerts'], ['warning'])
+            self.assertEqual(failed['effects'], [])
+            self.assertEqual(existing.read_bytes(), b'changed')
+            for state in ('changed', 'missing', 'invalid', 'unavailable', 'duplicate'):
+                with self.subTest(state=state):
+                    existing.write_bytes(b'changed')
+                    result = submit(confirm_file_repair=1, repair_files=[changed[0]], log_state=state)
+                    self.assertEqual(existing.read_bytes(), b'original')
+                    self.assertEqual(result['alerts'], ['warning'])
+                    message, = result['messages']
+                    self.assertIn('demo/lib/Existing.class.php', message)
+                    self.assertIn('Dateiprotokoll', message)
+                    self.assertIn('abweichend' if state == 'changed' else 'nicht prüfbar', message)
+                    self.assertNotIn('private database details', message)
+            # The confirmation must retain the script warning even after a successful copy.
+            for style, state in itertools.product(('native', 'standalone'), ('match', 'changed')):
+                with self.subTest(remaining_script=state, style=style):
+                    existing.write_bytes(b'changed')
+                    paths = ['demo/acp/partial.php', 'demo/acp/partial.php', 'other/acp/foreign.php']
+                    result = submit(confirm_file_repair=1, repair_files=[changed[0]],
+                                    log_state=state, extra_paths=paths, style=style)
+                    self.assertEqual(existing.read_bytes(), b'original')
+                    expected = 'warning' if style == 'native' else 'recovery-alert recovery-alert--warning'
+                    self.assertEqual(result['alerts'], [expected])
+                    message, = result['messages']
+                    self.assertIn('Dateien kopiert, Dateiprotokoll prüfen', message)
+                    self.assertIn('Zurück zum Start', result['html'])
+                    self.assertEqual(message.count(paths[0]), 1)
+                    self.assertNotIn(paths[2], message)
+                    self.assertEqual('abweichend' in message, state == 'changed')
+            existing.write_bytes(b'changed')
+            other = submit(confirm_file_repair=1, repair_files=[changed[0]], log_state='other_changed')
+            self.assertEqual(other['alerts'], ['warning'])
+            self.assertIn('demo/lib/Identical.class.php', other['messages'][0])
+            self.assertEqual((lib / 'Identical.class.php').read_bytes(), b'same')
+            existing.write_bytes(b'changed')
+            repaired = submit(confirm_file_repair=1, repair_files=[changed[0]])
+            self.assertEqual(repaired['alerts'], ['success'])
+            self.assertEqual(repaired['effects'], ['cache', 'clean'])
+            self.assertEqual(existing.read_bytes(), b'original')
+            self.assertFalse(bootstrap.exists())
+            self.assertFalse((lib / 'Missing.class.php').exists())
+            self.assertEqual((lib / 'Other.class.php').read_bytes(), b'not owned')
+            boot, = [c for c in choices if 'bootstrap/' in c[2]]
+            self.assertEqual(submit(confirm_file_repair=1, repair_files=[boot[0]])['alerts'], ['success'])
+            self.assertEqual(bootstrap.read_bytes(), b'bootstrap')
+
+            unverified = submit(analyze_file_repair=1, no_paths=1)
+            self.assertEqual(unverified['effects'], [])
+            self.assertEqual(unverified['alerts'], ['info', 'warning'])
+            self.assertIn('Dateiprotokoll', unverified['messages'][-1])
+
+            # A second analysis must still reveal an interrupted update's stale log.
+            (lib / 'Missing.class.php').write_bytes(b'missing')
+            # A registered class may disappear even when the bootstrap never loads it.
+            existing.unlink()
+            self.assertNotIn('Existing.class.php', submit(analyze_file_repair=1, no_paths=1)['html'])
+            missing_html = submit(analyze_file_repair=1)['html']
+            self.assertIn('demo/lib/Existing.class.php', missing_html)
+            (absent, attributes, path), = choice_pattern.findall(missing_html)
+            self.assertEqual(path, 'demo/lib/Existing.class.php')
+            self.assertIn('checked', attributes)
+            self.assertFalse(existing.exists())
+            existing.write_bytes(b'newer')
+            stale_missing = submit(confirm_file_repair=1, repair_files=[absent])
+            self.assertEqual(stale_missing['effects'], [])
+            self.assertEqual(existing.read_bytes(), b'newer')
+            existing.unlink()
+            restored = submit(confirm_file_repair=1, repair_files=[absent])
+            self.assertEqual(restored['alerts'], ['success'])
+            self.assertEqual(existing.read_bytes(), b'original')
+
+            # A failed file step can register a new ACP script alongside a changed class.
+            paths = ['demo/acp/partial.php', 'demo/acp/partial.php', 'other/acp/foreign.php',
+                     'demo/acp/../invalid.php', 'demo/acp/example.css', 'demo/config.inc.php']
+            for state in ('match', 'changed'):
+                with self.subTest(extra_script=state):
+                    check = submit(analyze_file_repair=1, log_state=state, extra_paths=paths)
+                    self.assertEqual(check['effects'], [])
+                    self.assertNotIn('name="repair_files[]"', check['html'])
+                    messages = ''.join(check['messages'])
+                    self.assertEqual(messages.count('demo/acp/partial.php'), 1)
+                    self.assertIn('warning', check['alerts'])
+                    self.assertEqual('abweichend' in messages, state == 'changed')
+                    for excluded in paths[2:]:
+                        self.assertNotIn(excluded, messages)
+            with tarfile.open(package / 'files.tar', 'a') as archive:
+                archive.addfile(tarfile.TarInfo('acp/partial.php'))
+            self.assertEqual(submit(analyze_file_repair=1, extra_paths=paths)['alerts'], ['info'])
+
+            for state in ('match', 'changed', 'missing', 'invalid', 'unavailable', 'duplicate'):
+                with self.subTest(preview=state):
+                    preview = submit(analyze_file_repair=1, log_state=state)
+                    self.assertEqual(preview['effects'], [])
+                    self.assertNotIn('name="repair_files[]"', preview['html'])
+                    self.assertEqual(existing.read_bytes(), b'original')
+                    self.assertEqual(preview['alerts'], ['info'] if state == 'match' else ['info', 'warning'])
+                    if state != 'match':
+                        warning = preview['messages'][-1]
+                        self.assertIn('demo/lib/Existing.class.php', warning)
+                        self.assertIn('abweichend' if state == 'changed' else 'nicht prüfbar', warning)
+                        self.assertNotIn('private database details', warning)
+                        self.assertNotIn('Other.class.php', warning)
+                        self.assertNotIn('bootstrap/', warning)
+
     def test_wizard_upload_metadata(self):
         source = (ROOT / 'recovery-src/app.php').read_text()
         wizard = (ROOT / 'recovery-src/lib/Recovery/Modes/recovery_wizard.php').read_text()
