@@ -1,5 +1,13 @@
 # Übergabe: Plugin Recovery
 
+## 17. Dezember 2026 · Dateiprotokoll über die Kommandozeile (#11)
+
+Der Test file-log-474 startet für jeden CLI-Aufruf einen eigenen PHP-Prozess. Er erfasst den Ausgangsstand vor der simulierten Dateiänderung und danach den abgebrochenen Stand. Eine verfrühte Vorschau, die Reparatur ohne gültige Bestätigung und eine Erfassung bei abweichenden Dateien müssen scheitern. Nach Rückgabe der ursprünglichen Klasse stellt die CLI zwei Registrierungen wieder her und verschiebt das zusätzliche Skript in Quarantäne. Die abschließende Erfassung entspricht dem Ausgangsstand.
+
+PHP 8.5.13, echte temporäre Dateien und ein Testadapter für die Datenbank. Die übergreifende Prüfung mit echter Installation und der Webassistent bleiben offen.
+
+The offline test captures the baseline before simulating an interrupted update. Separate CLI processes verify rejection of inconsistent files and missing confirmation, restore two registrations and quarantine the extra script. The final inventory matches the baseline. This uses a database fixture. A complete live workflow and the web wizard still need verification.
+
 ## 17. Dezember 2026 · Abbruch und Folgeupdates (#11, PR #10)
 
 Geprüfter Werkzeugstand 25259c9, WoltLab 6.3.0 dev 1, PHP 8.6.0 und MariaDB 10.11.19. Zwei getrennte Nachweise liegen vor.
